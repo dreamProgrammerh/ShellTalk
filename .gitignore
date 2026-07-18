@@ -2,6 +2,7 @@
 .zed/
 .idea/
 .cache/
+codebook.toml
 
 # Build
 bin/
