@@ -1,0 +1,280 @@
+#ifndef SHELL_TALK_H
+#define SHELL_TALK_H
+
+/* ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    Macros
+   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ */
+
+#define SHTL_BASH_COMMENT "#"
+#define SHTL_SH_COMMENT "#"
+#define SHTL_ZSH_COMMENT "#"
+#define SHTL_FISH_COMMENT "#"
+#define SHTL_PWSH_COMMENT "#"
+#define SHTL_CMD_COMMENT "::"
+#define SHTL_CMD_COMMENT_INLINE "&::"
+#define SHTL_VALID 1
+
+#include "./shtl_config.h"
+
+#ifndef SHTL_ADD_MARKERS
+#  define SHTL_ADD_MARKERS 0
+#endif
+
+#if SHTL_USE_DEFAULT
+
+#  ifndef SHTL_NAME
+#    define SHTL_NAME "shtl"
+#  endif
+
+#  ifndef SHTL_VERSION
+#    define SHTL_VERSION "0.1.0"
+#  endif
+
+#  ifndef SHTL_GUARD
+#    define SHTL_GUARD "_SHELL_TALK_INIT"
+#  endif
+
+#  ifndef SHTL_START_MARKER
+#    define SHTL_START_MARKER ">>> " SHTL_NAME " " SHTL_VERSION " >>>"
+#  endif
+
+#  ifndef SHTL_END_MARKER
+#    define SHTL_END_MARKER "<<< " SHTL_NAME " " SHTL_VERSION " <<<"
+#  endif
+
+#  ifndef SHTL_LINE_END_MARKER
+#    define SHTL_LINE_END_MARKER "<ST>"
+#  endif
+
+#  ifndef SHTL_ENV_CODE
+#    define SHTL_ENV_CODE 89
+#  endif
+
+#  ifndef SHTL_EXE_CODE
+#    define SHTL_EXE_CODE 90
+#  endif
+
+#  ifndef SHTL_CLEAR_CMD
+#    define SHTL_CLEAR_CMD "--clear"
+#  endif
+
+#  ifndef SHTL_CLEAR_MSG
+#    define SHTL_CLEAR_MSG SHTL_NAME ": shell integration removed"
+#  endif
+
+#  ifndef SHTL_INIT_CMD
+#    define SHTL_INIT_CMD "--init"
+#  endif
+
+#  ifndef SHTL_PLUG_IN_CMD
+#    define SHTL_PLUG_IN_CMD "--plug"
+#  endif
+
+#  ifndef SHTL_PLUG_OUT_CMD
+#    define SHTL_PLUG_OUT_CMD "--unplug"
+#  endif
+
+#else
+
+#  ifndef SHTL_NAME
+#    error "SHTL_NAME not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_VERSION
+#    error "SHTL_VERSION not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_GUARD
+#    error "SHTL_GUARD not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_START_MARKER
+#    error "SHTL_START_MARKER not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_END_MARKER
+#    error "SHTL_END_MARKER not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_LINE_END_MARKER
+#    error "SHTL_LINE_END_MARKER not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_ENV_CODE
+#    error "SHTL_ENV_CODE not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_EXE_CODE
+#    error "SHTL_EXE_CODE not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_CLEAR_CMD
+#    error "SHTL_CLEAR_CMD not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_CLEAR_MSG
+#    error "SHTL_CLEAR_MSG not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_INIT_CMD
+#    error "SHTL_INIT_CMD not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_PLUG_IN_CMD
+#    error "SHTL_PLUG_IN_CMD not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_PLUG_OUT_CMD
+#    error "SHTL_PLUG_OUT_CMD not defined!"
+#    undef SHTL_VALID
+#  endif
+
+#  ifndef SHTL_VALID
+#    define SHTL_VALID 0
+#  endif
+
+#endif
+
+#if SHTL_VALID
+
+/* ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    Shells InitConfigurations
+   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ */
+
+// Shorthands
+#if SHTL_ADD_MARKERS
+#   define StartMark SHTL_START_MARKER
+#   define LineMark SHTL_LINE_END_MARKER
+#   define EndMark SHTL_END_MARKER
+#   define LineEnd " " Comment LineMark "\n"
+#   define CmdInLineEnd " " SHTL_CMD_COMMENT_INLINE LineMark "\n"
+#   define InitConfig(S) \
+     Comment StartMark LineMark "\n" \
+     \
+     S \
+     \
+     Comment EndMark LineMark "\n"
+
+#else
+#   define StartMark
+#   define LineMark
+#   define EndMark
+#   define LineEnd "\n"
+#   define CmdInLineEnd "\n"
+#   define InitConfig(S) S
+#endif
+
+#define _Str(x) #x
+#define Str(x) _Str(x)
+
+// ============================== Bash ==============================
+
+#define Comment SHTL_BASH_COMMENT
+static const char*
+  SHELL_TALK_INIT_BASH REP = InitConfig("" LineEnd);
+
+// ============================== Sh ==============================
+
+#undef Comment
+#define Comment SHTL_SH_COMMENT
+static const char*
+  SHELL_TALK_INIT_SH REP = InitConfig("" LineEnd);
+
+// ============================== Zsh ==============================
+
+#undef Comment
+#define Comment SHTL_ZSH_COMMENT
+static const char*
+  SHELL_TALK_INIT_ZSH REP = InitConfig("" LineEnd);
+
+// ============================== Fish ==============================
+
+#undef Comment
+#define Comment SHTL_FISH_COMMENT
+static const char*
+  SHELL_TALK_INIT_FISH REP = InitConfig("" LineEnd);
+
+// ============================== PowerShell ==============================
+
+#undef Comment
+#define Comment SHTL_PWSH_COMMENT
+static const char*
+  SHELL_TALK_INIT_PWSH REP = InitConfig("" LineEnd);
+
+// ============================== Cmd ==============================
+
+#undef Comment
+#define Comment SHTL_CMD_COMMENT
+static const char*
+  SHELL_TALK_INIT_CMD REP = InitConfig("" LineEnd);
+
+
+// some black magic to get rid of unused warnings in header :)
+__attribute__((unused))
+static inline void __ignore__(void) {
+  (void)SHELL_TALK_INIT_SH;
+  (void)SHELL_TALK_INIT_BASH;
+  (void)SHELL_TALK_INIT_ZSH;
+  (void)SHELL_TALK_INIT_FISH;
+  (void)SHELL_TALK_INIT_PWSH;
+  (void)SHELL_TALK_INIT_CMD;
+}
+
+/* ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    Undef Extra Macros
+   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ */
+
+#undef StartMark
+#undef LineMark
+#undef EndMark
+#undef LineEnd
+#undef _Str
+#undef Str
+#undef InitConfig
+#undef Comment
+
+/* ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    Setup lines  (what gets written into each shell's RC file)
+   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ */
+
+#define SHTL_SETUP_BASH   "eval \"$(" SHTL_NAME " " SHTL_INIT_CMD " bash)\""
+#define SHTL_SETUP_SH     "eval \"$(" SHTL_NAME " " SHTL_INIT_CMD " sh)\""
+#define SHTL_SETUP_ZSH    "eval \"$(" SHTL_NAME " " SHTL_INIT_CMD " zsh)\""
+#define SHTL_SETUP_FISH   SHTL_NAME " " SHTL_INIT_CMD " fish | source"
+#define SHTL_SETUP_PWSH   "Invoke-Expression ((" SHTL_NAME " " SHTL_INIT_CMD " powershell) -join \"`n\")"
+/* CMD has no RC file
+ *  --setup cmd adds SHTL_NAME-wrapper.cmd next to the executable
+ *  with doskey alias registered in AutoRun of current user
+ */
+#define SHTL_SETUP_CMD    "@echo off\ndoskey " SHTL_NAME "=call \"%.*s\" $*\n"
+/* Include this in `SHTL_NAME_macro.cmd` file
+ *  next to wrapper and executable files, also you need to add it to registry like this:
+ *
+ * ```cmd
+ * reg add "HKCU\Software\Microsoft\Command Processor" /v AutoRun /t REG_EXPAND_SZ /d "C:\path\to\shtl\bin\shtl-macro.cmd" /f
+ * ```
+ *
+ * Note:
+ * > Use HKCU for current user only, or HKLM for all users (requires admin)
+ * > The /d value must be the full absolute path to your macro file.
+ */
+
+#include "./shtl.h"
+#ifdef SHTL_IMPLEMENTATION
+#  include "./shtl.c"
+#endif
+
+#endif // SHTL_VALID
+#endif // SHELL_TALK_H
