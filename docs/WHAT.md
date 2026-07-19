@@ -25,13 +25,13 @@ runs the real binary, captures stderr, and performs the shell-level side effects
 directly.
 
 ```
-  +--------------+       stdout --> /dev/tty       +----------+
-  |  Your CLI    | ------------------------------> | Terminal |
-  |  Program     |       stderr --> wrapper func   |          |
-  |              | ------------------------------> | (shell)  |
-  +--------------+  exit 89 --> export env vars   +----------+
-                   exit 90 --> eval commands
-                   other   --> pass through
+  ╔══════════════╗       stdout ──> /dev/tty       ╔══════════╗
+  ║   Your CLI   ║ ──────────────────────────────> ║ Terminal ║
+  ║   Program    ║     stderr ──> wrapper func     ║ (shell)  ║
+  ║              ║ ──────────────────────────────> ║          ║
+  ╚══════════════╝   exit 89 ──> export env vars   ╚══════════╝
+                     exit 90 ──> eval commands
+                     other   ──> pass through
 ```
 
 ## 2. The Protocol
@@ -266,7 +266,8 @@ followed by whitespace, `REP`, `=`, and `;`, it:
 3. Runs each line through `replace_template_vars()`, which substitutes placeholder tokens with C macro references:
     - `_ST_name` becomes `" SHLT_NAME "` (string concatenation with the C macro).
     - `$_ST_env_code` becomes `" Str(SHLT_ENV_CODE) "` (stringified C macro, for integer values).
-    - `$_ST_guard` becomes `" SHLT_GUARD "`.
+    - `$_ST_exe_code` becomes `" Str(SHLT_EXE_CODE) "` (stringified C macro, for integer values).
+    - `_ST_guard` becomes `" SHLT_GUARD "`.
     - `_ST_clear` becomes `" SHLT_CLEAR_CMD "`.
     - `_ST_clear_msg` becomes `" SHLT_CLEAR_MSG "`.
     - Backslashes are escaped as `\\`, and double quotes are escaped as `\"`.
@@ -334,13 +335,13 @@ keeps both modes consistent.
 
 ```
 shelltalk.h
-  |
-  +-- #include "shtl_config.h"    (your macros)
-  +-- ... macro definitions, init templates, setup lines ...
-  +-- #include "shtl.h"            (public API)
-  +-- #ifdef SHTL_IMPLEMENTATION
-  |     #include "shtl.c"         (full implementation)
-  +-- #endif
+  │
+  ├─ #include "shtl_config.h"     (your macros)
+  ├─ ... macro definitions, init templates, setup lines ...
+  ├─ #include "shtl.h"            (public API)
+  ├─ #ifdef SHTL_IMPLEMENTATION
+  │     #include "shtl.c"         (full implementation)
+  └─ #endif
 ```
 
 When `SHTL_IMPLEMENTATION` is defined, the entire library compiles as
@@ -366,7 +367,7 @@ int main(int argc, char* argv[]) {
 
 Compile:
 
-```
+```bash
 gcc -std=c99 -Wall -Wextra -o myapp src/main.c
 ```
 
@@ -394,7 +395,7 @@ gcc -std=c99 -Wall -Wextra -o myapp src/main.c src/shtl/shtl.c
 
 On Windows with MSVC:
 
-```cmd
+```powershell
 cl /W4 src/main.c src/shtl/shtl.c /link advapi32.lib
 ```
 
@@ -438,16 +439,16 @@ binary, captures stderr to a temp file, checks `%errorlevel%`, and takes the app
 The wrapper uses `endlocal & set` to break out of the `setlocal` scope and persist variable changes in the caller's
 environment. For command execution, it uses `endlocal & %%i` to run each line.
 
-```
+```batch
 @echo off
 set "_st_tmp=%TEMP%\_st_%RANDOM%_%TIME:~-5,2%%TIME:~-2%.txt"
 setlocal enabledelayedexpansion
 if /i "%~1"=="--clear" (
-  doskey shltk=
-  echo shltk: shell integration removed
+  doskey shtl=
+  echo shtl: shell integration removed
   exit /b 0
 )
-shltk.exe %* 2>"%_st_tmp%"
+shtl.exe %* 2>"%_st_tmp%"
 set "_st_code=%errorlevel%"
 if "%_st_code%"=="89" (
   for /f "usebackq tokens=1,* delims==" %%a in ("%_st_tmp%") do (
@@ -475,9 +476,9 @@ endlocal
 Also created next to the executable. This file defines a doskey alias so that typing the program name invokes the
 wrapper instead of the raw binary:
 
-```cmd
+```batch
 @echo off
-doskey shltk=call "C:\path\to\shltk-wrapper.cmd" $*
+doskey shtl=call "C:\path\to\shtl-wrapper.cmd" $*
 ```
 
 The `$*` expands to whatever arguments the user typed after the command name. The `call` is necessary because doskey
@@ -492,7 +493,7 @@ configuration.
 The registry write uses `REG_EXPAND_SZ` type and the absolute path to the macro file:
 
 ```
-reg add "HKCU\Software\Microsoft\Command Processor" /v AutoRun /t REG_EXPAND_SZ /d "C:\path\to\shltk-macro.cmd" /f
+reg add "HKCU\Software\Microsoft\Command Processor" /v AutoRun /t REG_EXPAND_SZ /d "C:\path\to\shtl-macro.cmd" /f
 ```
 
 In the C code, this is implemented with `RegSetValueExA` via `cmd_setAutoRun()`. The `cmd_setup()` function handles the
@@ -526,10 +527,10 @@ configuration from other tools. shelltalk solves this with a line-by-line marker
 
 The block appended to an RC file (e.g. `~/.bashrc`) looks like this:
 
-```
-#>>> shltk 0.1.0 >>><ST>
-eval "$(shltk --init bash)" <ST>
-#<<< shltk 0.1.0 >>><ST>
+```bash
+#>>> shtl 0.1.0 >>><ST>
+eval "$(shtl --init bash)" #<ST>
+#<<< shtl 0.1.0 >>><ST>
 ```
 
 Every line in the block -- including the comment delimiter lines -- ends with the marker string `SHLT_LINE_END_MARKER`,
@@ -609,7 +610,7 @@ does, `shtl_plug()` reports "already set up" and does nothing. This makes `--plu
 
 ### Version Awareness
 
-The start and end marker strings include the version number (e.g. `>>> shltk 0.1.0 >>>`). This means a future version
+The start and end marker strings include the version number (e.g. `>>> shtl 0.1.0 >>>`). This means a future version
 upgrade (e.g. from 0.1.0 to 0.2.0) can identify its own marker block by searching for its specific version string. The
 line-end marker (`<ST>`) is version-independent and matches all versions, so `--unplug` always removes the block
 regardless of version.

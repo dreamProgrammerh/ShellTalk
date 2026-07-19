@@ -97,7 +97,7 @@ next line before execution.
 
 Example:
 
-```
+```bash
 cd /home/user/projects\n
 echo "Switched directory"\n
 ```
@@ -162,7 +162,7 @@ fresh with the new instruction type. Only calls of the same type are appended.
 This means you can send multiple env vars in one run, or multiple commands in
 one run, but not a mix of both.
 
-```
+```c
   shtl_sendEnvVar("A", 1, "1", 1);    // pipe: "A=1\n"        code: 89
   shtl_sendEnvVar("B", 1, "2", 1);    // pipe: "A=1\nB=2\n"   code: 89
 
@@ -259,22 +259,22 @@ that category.
     02  Self-update (reload init script)
 
   Category 1x -- Environment Variables
-    10  Set env var        "10|KEY=VALUE"
-    11  Unset env var      "11|KEY"
-    12  Append to PATH     "12|/opt/bin"
-    13  Prepend to PATH    "13|/opt/bin"
-    14  Write var to file  "14|KEY:/path/to/file"
-    15  Reload env from file "15|/path/to/file"
+    10  Set env var           "10|KEY=VALUE"
+    11  Unset env var         "11|KEY"
+    12  Append to PATH        "12|/opt/bin"
+    13  Prepend to PATH       "13|/opt/bin"
+    14  Write var to file     "14|KEY:/path/to/file"
+    15  Reload env from file  "15|/path/to/file"
 
   Category 2x -- Shell Commands
-    20  Raw command         "20|cd /tmp && ls"
-    21  Cross-shell cd      "21|/home/user/projects"
-    22  C-S mkdir           "22|/tmp/mydir"
-    23  C-S rmdir           "23|/tmp/mydir"
-    24  C-S Create file     "24|/tmp/myfile.txt"
-    25  C-S Remove file     "25|/tmp/myfile.txt"
-    26  C-S Copy            "26|src dest"
-    27  C-S Move / Rename   "27|old new"
+    20  Raw command           "20|cd /tmp && ls"
+    21  Cross-shell cd        "21|/home/user/projects"
+    22  C-S mkdir             "22|/tmp/mydir"
+    23  C-S rmdir             "23|/tmp/mydir"
+    24  C-S Create file       "24|/tmp/myfile.txt"
+    25  C-S Remove file       "25|/tmp/myfile.txt"
+    26  C-S Copy              "26|src dest"
+    27  C-S Move / Rename     "27|old new"
 
   Category 3x -- User-Facing Output
     30  Raw error to stderr   "30|error message text"
@@ -312,7 +312,7 @@ that category.
     │                       ├─ "11" -> unset variable
     │                       └─ ... etc
     │
-    +-- exit with 0
+    └─ exit with 0
 ```
 
 ### 3.5 Backward Compatibility
@@ -537,19 +537,19 @@ from the command line:
 Examples (requires shell integration to be active via `--plug`):
 
 ```bash
-$ ./shltk =MY_VAR:hello
+$ ./shtl =MY_VAR:hello
 $ echo $MY_VAR
 hello
 
-$ ./shltk ^'cd /tmp'
+$ ./shtl ^'cd /tmp'
 $ pwd
 /tmp
 
-$ ./shltk =A:1 =B:2
+$ ./shtl =A:1 =B:2
 $ echo $A $B
 1 2
 
-$ ./shltk =A:1 ^'cd /tmp'
+$ ./shtl =A:1 ^'cd /tmp'
 # A is discarded, cd /tmp takes effect
 ```
 
@@ -559,7 +559,7 @@ To see the raw protocol bytes on stderr, bypass the wrapper by running the
 binary directly with `command`:
 
 ```bash
-$ command ./shltk =TEST:value 2>/dev/tty
+$ command ./shtl =TEST:value 2>/dev/tty
 # stdout: (none)
 # stderr: TEST=value
 # exit code: 89
@@ -568,7 +568,7 @@ $ command ./shltk =TEST:value 2>/dev/tty
 Or capture stderr explicitly:
 
 ```bash
-$ err=$(command ./shltk =TEST:value 2>&1 1>/dev/tty); echo "exit=$? stderr=$err"
+$ err=$(command ./shtl =TEST:value 2>&1 1>/dev/tty); echo "exit=$? stderr=$err"
 exit=89 stderr=TEST=value
 ```
 

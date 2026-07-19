@@ -17,7 +17,7 @@ runs your program and their shell session mutates in place.
 - Cross-platform: Linux, macOS, Windows (MSVC and MinGW)
 - C99, zero external dependencies
 - STB-style single-header library -- `#define SHTL_IMPLEMENTATION` and go
-- One-line install: `./bin/shltk --plug bash`
+- One-line install: `./bin/shtl --plug bash`
 
 ## How It Works
 
@@ -56,15 +56,15 @@ The library handles all of this behind two functions: `shtl_sendEnvVar` and
 
 ## Quick Start
 
-```sh
+```bash
 # 1. Generate shelltalk.h from the template and init scripts
 python shelltalk_gen.py
 
 # 2. Build
-gcc -std=c99 -Wall -Wextra -o bin/shltk src/main.c src/shtl/shtl.c
+gcc -std=c99 -Wall -Wextra -o bin/shtl src/main.c src/shtl/shtl.c
 
 # 3. Install into your shell session (one time per shell)
-./bin/shltk --plug bash
+./bin/shtl --plug bash
 ```
 
 ### Using shelltalk in your project
@@ -114,7 +114,7 @@ int main(int argc, char **argv) {
 
 Compile:
 
-```sh
+```bash
 gcc -std=c99 -Wall -Wextra -o myapp src/main.c
 ```
 
@@ -122,27 +122,27 @@ gcc -std=c99 -Wall -Wextra -o myapp src/main.c
 
 ### GCC / Clang (Linux, macOS, MinGW)
 
-```sh
+```bash
 python shelltalk_gen.py
-gcc -std=c99 -Wall -Wextra -o bin/shltk src/main.c src/shtl/shtl.c
+gcc -std=c99 -Wall -Wextra -o bin/shtl src/main.c src/shtl/shtl.c
 ```
 
 ### MSVC (Windows)
 
-```sh
+```powershell
 python shelltalk_gen.py
 cl /W4 src/main.c src/shtl/shtl.c /link advapi32.lib
 ```
 
 ### Building your own project (STB-style)
 
-```sh
+```bash
 gcc -std=c99 -Wall -Wextra -o myapp src/main.c
 ```
 
 ### Building your own project (separate compilation)
 
-```sh
+```bash
 gcc -std=c99 -Wall -Wextra -o myapp src/main.c src/shtl/shtl.c
 ```
 

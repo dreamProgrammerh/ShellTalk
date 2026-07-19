@@ -91,7 +91,7 @@ int main(int argc, char* argv[]) {
 
 Compile as a single translation unit:
 
-```
+```bash
 gcc -std=c99 -Wall -Wextra -o myapp src/main.c
 ```
 
@@ -112,21 +112,21 @@ int main(int argc, char* argv[]) {
 
 Compile:
 
-```
+```bash
 gcc -std=c99 -Wall -Wextra -o myapp src/main.c src/shtl/shtl.c
 ```
 
 On Windows with MSVC:
 
-```
+```powershell
 cl /W4 src/main.c src/shtl/shtl.c /link advapi32.lib
 ```
 
 ### Step 4 -- Install and run
 
-```
+```bash
 ./myapp --plug bash
-./myapp
+myapp
 Hello from myapp!
 ```
 
@@ -173,7 +173,7 @@ The linker combines them. This is the traditional C library approach.
 #include "shtl/shelltalk.h"
 ```
 
-```
+```bash
 gcc -std=c99 -Wall -Wextra -o myapp main.c shtl/shtl.c
 ```
 
@@ -233,14 +233,14 @@ int main(int argc, char* argv[]) {
 
 Compile and install:
 
-```
+```bash
 gcc -std=c99 -Wall -Wextra -o myapp src/main.c
 ./myapp --plug bash
 ```
 
 Run it:
 
-```sh
+```bash
 $ myapp
 $ echo $MY_VAR
 hello
@@ -256,7 +256,7 @@ The reference implementation (the main.c shipped with shelltalk) supports a
 compact test syntax so you can exercise the protocol without building a
 custom binary:
 
-```sh
+```bash
 $ ./shtl =MY_VAR:hello
 $ echo $MY_VAR
 hello
@@ -323,7 +323,7 @@ int main(int argc, char* argv[]) {
 
 Run it:
 
-```sh
+```bash
 $ myapp
 $ pwd
 /tmp
@@ -366,7 +366,7 @@ individual lines.
 
 ### Testing with the test directive syntax
 
-```sh
+```bash
 $ ./shtl ^'cd /tmp'
 $ pwd
 /tmp
@@ -412,7 +412,7 @@ int main(int argc, char* argv[]) {
 Prints the complete shell function source code for bash to stdout. The
 output is suitable for `eval`:
 
-```sh
+```bash
 $ ./myapp --init bash
 if [ -z "${_MYAPP_SHELLTALK:-}" ]; then
   _MYAPP_SHELLTALK=1
@@ -424,7 +424,7 @@ fi
 
 Typical usage:
 
-```sh
+```bash
 eval "$(myapp --init bash)"
 ```
 
@@ -436,7 +436,7 @@ Appends a 3-line `eval`/`source` block to `~/.zshrc`. The block is marked
 with `SHTL_LINE_END_MARKER` so it can be removed cleanly later. Idempotent:
 if the marker is already present, it does nothing.
 
-```sh
+```bash
 $ ./myapp --plug zsh
 # Added to ~/.zshrc:
 #   # >>> myapp 2.0.0 >>><MYAPP>
@@ -453,7 +453,7 @@ Removes all lines ending with the marker string from `~/.bashrc`. This
 strips the 3-line setup block without touching any other content in the
 file.
 
-```sh
+```bash
 $ ./myapp --unplug bash
 # Marked lines removed from ~/.bashrc
 ```
@@ -752,7 +752,7 @@ a custom TUI. These are useful for development, debugging, and scripting.
 The `=` prefix (with no space) followed by `KEY:VALUE` calls
 `shtl_sendEnvVar`. The process exits with code `SHTL_ENV_CODE` (89).
 
-```sh
+```bash
 $ ./shtl =MY_VAR:hello
 $ echo $MY_VAR
 hello
@@ -771,7 +771,7 @@ $ echo $PATH
 The `^` prefix (with no space) followed by a command calls `shtl_sendCmd`.
 The process exits with code `SHTL_EXE_CODE` (90).
 
-```sh
+```bash
 $ ./shtl ^'cd /tmp'
 $ pwd
 /tmp
@@ -788,7 +788,7 @@ When the prefix character is alone as an argument (followed by a space or
 nothing), the next argument is used as the value. This avoids shell
 quoting issues.
 
-```sh
+```bash
 $ ./shtl = "MY VAR:hello world"
 $ echo "$MY VAR"
 hello world
@@ -803,7 +803,7 @@ $ pwd
 When using the standalone `^` prefix, all subsequent arguments are joined
 with spaces into a single command string:
 
-```sh
+```bash
 $ ./shtl ^ cd /tmp /some/path
 # Equivalent to: shtl_sendCmd("cd /tmp /some/path", 18)
 ```
@@ -814,7 +814,7 @@ $ ./shtl ^ cd /tmp /some/path
 
 Leading and trailing whitespace is trimmed from values in all forms:
 
-```sh
+```bash
 $ ./shtl = "  MY_VAR  :  hello world  "
 $ echo "$MY_VAR"
 hello world
@@ -827,7 +827,7 @@ invocation. If you mix `=` and `^` directives, the last type wins and
 the pipe is reset. This is a protocol constraint -- see
 [protocol.md](protocol.md) for details.
 
-```sh
+```bash
 $ ./shtl =PROJECT:/home/user/src ^'cd /home/user/src =EDITOR:vim'
 # PROJECT is discarded (pipe reset by ^)
 # cd /home/user/src executes
