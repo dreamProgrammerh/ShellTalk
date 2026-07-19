@@ -210,13 +210,13 @@ same run. The C library enforces this at the buffer level: calling a different
 instruction type resets the pipe and starts fresh.
 
 ```c
-shtl_sendEnvVar("A", 1, "1", 1);   // pipe: "A=1\n"         exit code: 89
-shtl_sendEnvVar("B", 1, "2", 1);   // pipe: "A=1\nB=2\n"   exit code: 89
+shtl_sendEnvVar("A", 1, "1", 1);   // pipe: "A=1\n"              exit code: 89
+shtl_sendEnvVar("B", 1, "2", 1);   // pipe: "A=1\nB=2\n"         exit code: 89
 
 shtl_sendCmd("cd /tmp", 7);        // pipe reset -> "cd /tmp\n"  exit code: 90
                                    // A and B are DISCARDED
 
-shtl_sendEnvVar("C", 1, "3", 1);   // pipe reset -> "C=3\n"     exit code: 89
+shtl_sendEnvVar("C", 1, "3", 1);   // pipe reset -> "C=3\n"      exit code: 89
                                    // cd /tmp is DISCARDED
 ```
 

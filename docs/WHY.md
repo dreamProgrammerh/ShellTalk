@@ -16,7 +16,7 @@ The cost of this reinvention is enormous in aggregate. Each project independentl
 
 ## The Solution: Solve It Once, Reuse Everywhere
 
-shelltalk solves this problem once, centrally, and makes the solution available to any C or C-compatible project through a single header file and a single implementation file. You link `shelltalk.c` and include `shelltalk.h`, and you gain the ability to send environment variable assignments and shell commands from your program back to the parent shell with two function calls: `shtl_sendEnvVar()` and `shtl_sendCmd()`.
+shelltalk solves this problem once, centrally, and makes the solution available to any C or C-compatible project through a single `#include`. You copy the `shtl/` folder into your project, edit three macros in `shtl_config.h`, add `#define SHTL_IMPLEMENTATION` and `#include "shtl/shelltalk.h"` to one source file, and you gain the ability to send environment variable assignments and shell commands from your program back to the parent shell with two function calls: `shtl_sendEnvVar()` and `shtl_sendCmd()`.
 
 The library currently supports six shells out of the box: bash, zsh, sh, fish, PowerShell, and cmd.exe. Adding support for a new shell requires writing a single init script and adding a single entry to the template used by the code generator -- the rest of the machinery handles shell-specific escaping, quoting, and syntax automatically. Even better, if one project in the ecosystem contributes a new shell backend, every other project using shelltalk gains support for that shell at no additional cost. This is the core value proposition: shared maintenance burden and compounding community contributions.
 
