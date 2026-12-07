@@ -1,0 +1,140 @@
+import re
+
+# Dirs
+DIR_INPUT = "configs"
+DIR_OUTPUT = "src"
+
+# Files
+FILE_BASH = "init-bash.sh"
+FILE_SH = "init-posix.sh"
+FILE_ZSH = "init-zsh.sh"
+FILE_FISH = "init-fish.fish"
+FILE_PWSH = "init-powershell.ps1"
+FILE_CMD = "init-cmd.bat"
+FILE_INPUT = "config.c.template"
+FILE_OUTPUT = "config.c"
+
+# Template placeholders
+TM_BASH = "bash-script"
+TM_SH = "sh-script"
+TM_ZSH = "zsh-script"
+TM_FISH = "fish-script"
+TM_PWSH = "pwsh-script"
+TM_CMD = "cmd-script"
+
+# Config placeholders
+CF_NAME = "name"
+CF_UNIQUE = "unique"
+CF_CODE = "code"
+CF_END_FLAG = "end-flag"
+CF_END_MSG = "end-msg"
+
+# Macros
+MC_NAME = "SHTL_NAME"
+MC_UNIQUE = "SHTL_UNIQUE"
+MC_CODE = "SHTL_CODE"
+MC_END_FLAG = "SHTL_FLAG_END"
+MC_END_MSG = "SHTL_END_MSG"
+MC_LINE_END = "LineEnd"
+MC_INLINE_LINE_END = "CmdInlineEnd"
+MC_FUNC_WRAPPER = "InitConfig"
+MC_FUNC_TO_STR = "ToString"
+
+# Patterns
+PAT_STR = '" {} "'
+PAT_NON_STR = f'" {MC_FUNC_TO_STR}({{}}) "'
+PAT_LINE = '"{}" {}\n'
+PAT_CONFIG = f'{MC_FUNC_WRAPPER}(\n{{}})'
+
+# Mapping
+MAP_TEMPLATES = [
+    (TM_BASH, FILE_BASH),
+    (TM_SH, FILE_SH),
+    (TM_ZSH, FILE_ZSH),
+    (TM_FISH, FILE_FISH),
+    (TM_PWSH, FILE_PWSH),
+    (TM_CMD, FILE_CMD),
+]
+MAP_CONFIGS = [
+    (CF_NAME, MC_NAME, PAT_STR),
+    (CF_UNIQUE, MC_UNIQUE, PAT_STR),
+    (CF_CODE, MC_CODE, PAT_NON_STR),
+    (CF_END_FLAG, MC_END_FLAG, PAT_STR),
+    (CF_END_MSG, MC_END_MSG, PAT_STR),
+]
+
+# Placeholder
+PH_START = "<%"
+PH_END = "%>"
+PH_CF_RGX = re.compile(
+    f"{PH_START}({'|'.join(x[0] for x in MAP_CONFIGS)}){PH_END}"
+)
+PH_TM_RGX = re.compile(
+    f"{PH_START}({'|'.join(x[0] for x in MAP_TEMPLATES)}){PH_END}"
+)
+
+def _substitute(template: str, subs: dict[str, str], rgx: re.Pattern[str]) -> str:
+    def repl(m: re.Match[str]) -> str:
+        return subs.get(m.group(1), m.group(0))
+    return rgx.sub(repl, template)
+
+def _escapeSafe(template: str) -> str:
+    return (
+        template
+            .replace('\\', '\\\\')
+            .replace('"', '\\"')
+    )
+
+def generateClangStringFrom(path: str, isCmd: bool) -> str:
+    sb: list[str] = []
+    subs: dict[str, str] = {}
+
+    for cfg, macro, pat in MAP_CONFIGS:
+        subs[cfg] = pat.format(macro)
+
+    with open(path, "r") as f:
+        for line in f:
+            line = line.rstrip()
+            isBlank = len(line.lstrip()) == 0
+
+            if not isBlank:
+                line = _escapeSafe(line)
+                line = _substitute(line, subs, PH_CF_RGX)
+
+            sb.append(
+                PAT_LINE.format(
+                line,
+                MC_LINE_END
+                    if not isCmd or isBlank
+                    else MC_INLINE_LINE_END,
+                )
+            )
+
+    return "".join(sb)
+
+def _generateTemplate(template: str) -> str:
+    map: dict[str, str] = {}
+
+    for tmpl, file in MAP_TEMPLATES:
+        map[tmpl] = PAT_CONFIG.format(
+            generateClangStringFrom(
+                f"{DIR_INPUT}/{file}",
+                tmpl == TM_CMD
+            )
+        )
+
+    return _substitute(template, map, PH_TM_RGX)
+
+def generateResultFrom(pathIn: str, pathOut: str) -> None:
+    output: str
+    with open(pathIn, "r") as f:
+        output = _generateTemplate(f.read())
+
+    with open(pathOut, "w") as f:
+        f.write(output)
+
+if __name__ == "__main__":
+    generateResultFrom(
+        f"{DIR_INPUT}/{FILE_INPUT}",
+        f"{DIR_OUTPUT}/{FILE_OUTPUT}",
+    )
