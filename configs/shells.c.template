@@ -1,0 +1,68 @@
+#include "shelltalk/shells.h"
+#include "shelltalk/protocol.h"
+
+#if !SHELLTALK_PROTOCOL_H
+#  error "shells.c: require protocol.h for SHTC_RETURN"
+#endif
+
+#define SHTL_CODE SHTC_RETURN
+
+/* ============================================================ *
+ * Shells InitConfigurations                                    *
+ * ============================================================ */
+
+// Shorthands
+#if SHTL_ADD_MARKERS
+#  define LineEnd " " Comment SHTL_MARKER "\n"
+#  define CmdInlineEnd " " SHTL_COMMENT_CMD_INLINE SHTL_MARKER "\n"
+#  define InitConfig(S) S
+#else
+#  define LineEnd "\n"
+#  define CmdInLineEnd "\n"
+#  define InitConfig(S) S
+#endif
+
+#define _ToString(x) #x
+#define ToString(x) _ToString(x)
+
+/* ============================== Bash ============================== */
+#define Comment SHTL_COMMENT_BASH
+const char* g_startScriptBash = <%bash-script%>;
+
+/* ============================== Sh ============================== */
+#undef Comment
+#define Comment SHTL_COMMENT_SH
+const char* g_startScriptSh = <%sh-script%>;
+
+/* ============================== Zsh ============================== */
+#undef Comment
+#define Comment SHTL_COMMENT_ZSH
+const char* g_startScriptZsh = <%zsh-script%>;
+
+/* ============================== Fish ============================== */
+#undef Comment
+#define Comment SHTL_COMMENT_FISH
+const char* g_startScriptFish = <%fish-script%>;
+
+/* ============================== Pwsh ============================== */
+#undef Comment
+#define Comment SHTL_COMMENT_PWSH
+const char* g_startScriptPwsh = <%pwsh-script%>;
+
+/* ============================== Cmd ============================== */
+#undef Comment
+#define Comment SHTL_COMMENT_CMD
+const char* g_startScriptCmd = <%cmd-script%>;
+
+/* ============================================================ *
+ * Undef Extra Macros                                           *
+ * ============================================================ */
+
+#undef LineEnd
+#undef CmdInLineEnd
+#undef InitConfig
+#undef _ToString
+#undef ToString
+#undef Comment
+
+#undef SHTL_CODE
