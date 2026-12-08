@@ -1,7 +1,7 @@
-#include "shelltalk/protocol.h"
-#include "shelltalk/stringbuilder.h"
-#include <stdio.h>
-
+/*%RM%*/#include "shelltalk/protocol.h"
+/*%RM%*/#include "shelltalk/stringbuilder.h"
+/*%RM%*/#include <stdio.h>
+/*%RM%*/
 StringBuilder* shtSb = NULL;
 
 #define SHSS(x) #x

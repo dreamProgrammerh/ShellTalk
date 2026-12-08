@@ -1,6 +1,6 @@
-﻿#include "shelltalk/stringbuilder.h"
-#include <stdlib.h>
-
+/*%RM%*/#include "shelltalk/stringbuilder.h"
+/*%RM%*/#include <stdlib.h>
+/*%RM%*/
 #define self StringBuilder* sb
 
 int strbEnsure(self, uint32_t newLen) {

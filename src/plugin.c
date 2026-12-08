@@ -1,12 +1,13 @@
-#include "shelltalk/plugin.h"
-#include "shelltalk/shells.h"
-#include <stdarg.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
+/*%RM%*/#include "shelltalk/plugin.h"
+/*%RM%*/#include "shelltalk/shells.h"
+/*%RM%*/#include <stdarg.h>
+/*%RM%*/#include <stddef.h>
+/*%RM%*/#include <stdint.h>
+/*%RM%*/#include <stdbool.h>
+/*%RM%*/#include <stdio.h>
+/*%RM%*/#include <stdlib.h>
+/*%RM%*/#include <string.h>
+/*%RM%*/
 /* ================================================================== *
  *  Platform detection                                                *
  * ================================================================== */
@@ -49,7 +50,7 @@
 #endif
 
 /* ================================================================== *
- *  Protocol Internal API                                             *          *
+ *  Protocol Internal API                                             *
  * ================================================================== */
 
 extern int _shtStart(void);
@@ -85,12 +86,12 @@ static struct {
  *  call _shtlDestroy() to release everything at once.                *
  * ================================================================== */
 
-static bool _shtlArenaInit(uint32_t size) {
+static int _shtlArenaInit(uint32_t size) {
     _shtlArena.mem = malloc(size);
-    if (!_shtlArena.mem) return false;
+    if (!_shtlArena.mem) return 1;
     _shtlArena.cap = size;
     _shtlArena.usd = 0;
-    return true;
+    return 0;
 }
 
 static void _shtlArenaDestroy(void) {
@@ -150,7 +151,7 @@ static int _shtlResolveHome(void) {
 }
 
 static int _shtlResolveSelfPath(void) {
-     _shtlSelf.file= (char*)_shtlArena.mem + _shtlArena.usd;
+     _shtlSelf.file = (char*)_shtlArena.mem + _shtlArena.usd;
 
     #if SHTL_WIN
         DWORD n = GetModuleFileNameA(NULL, (char*)_shtlSelf.file, (DWORD)(_shtlArenaSpace()));
@@ -200,20 +201,20 @@ static void _shtlDestroy(void) {
 /* Resolve _shtlSelf.file, _shtlSelf.dir, and _shtlSelf.home.
  * Must be called before any operation that needs the executable path
  * or the user's home directory. */
-static bool _shtlInit(void) {
-    if (!_shtlArenaInit(8192)) return false;
+static int _shtlInit(void) {
+    if (_shtlArenaInit(8192)) return 1;
 
     if (_shtlResolveSelfPath()) {
         _shtlDestroy();
-        return false;
+        return 1;
     }
 
     if (_shtlResolveHome()) {
         _shtlDestroy();
-        return false;
+        return 1;
     }
 
-    return true;
+    return 0;
 }
 
 /* Single-directory create.  Ignores EEXIST. */
@@ -393,8 +394,8 @@ static int32_t _shtlAppendSetup(const char* path, const ShellKind shell, const c
 
     if (needNewLine) block[idx++] = '\n';
     idx += snprintf(block + idx, (size_t)(sizeof(block) - (size_t)idx),
-        "%s %s" SHTL_MARKER "\n"
-        , line, cmt
+        "%s %s" SHTL_MARKER "\n",
+        line, cmt
     );
 
     size_t total = prev + (size_t)idx;
@@ -502,7 +503,7 @@ static bool _shtlCmdSetAutoRun(const char* macroPath) {
  * Clear the CMD AutoRun registry value, but only if it currently
  * points to `expectedPath`.  This prevents clobbering a value
  * that was set by another tool.
- * Returns true on success, false if the value doesn't match or 
+ * Returns true on success, false if the value doesn't match or
  * can't be read.
  */
 static bool _shtlCmdClearAutoRun(const char* expectedPath) {
