@@ -1,0 +1,7 @@
+#ifndef SHELLTALK_H
+#define SHELLTALK_H 1
+<%h-code%>
+#endif /* SHELLTALK_H */
+#if SHELLTALK_C
+<%c-code%>
+#endif /* SHELLTALK_C */
