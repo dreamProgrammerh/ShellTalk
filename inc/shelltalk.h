@@ -1,0 +1,1525 @@
+#ifndef SHELLTALK_H
+#define SHELLTALK_H 1
+#include <stdint.h>
+
+/* %%%%%%%%%%%%%%%%%%%%%%%%%%% shstr.h %%%%%%%%%%%%%%%%%%%%%%%%%%%% */
+typedef struct ShString ShString;
+struct ShString {
+    const char* const   str;
+    uint32_t            len;
+};
+
+#define SHS(string, length) ((ShString){string,length})
+#define SHSL(string) ((ShString){string,sizeof(string)-1})
+
+/* %%%%%%%%%%%%%%%%%%%%%%%%% protocol.h %%%%%%%%%%%%%%%%%%%%%%%%%%% */
+typedef int res_t;
+enum {
+  ResT_Fail     = -1,
+  ResT_Success  =  0,
+};
+
+#define SHTC_RETURN    69
+#define SHTC_PING      00
+#define SHTC_UNINSTALL 01
+#define SHTC_REFRESH   02
+
+#define SHTC_STVAR     10
+#define SHTC_UNVAR     11
+#define SHTC_AP_PATH   12
+#define SHTC_PP_PATH   13
+#define SHTC_VAR_FILE  14
+#define SHTC_RELOAD_EN 15
+
+#define SHTC_CMD       20
+#define SHTC_CD        21
+#define SHTC_MKDIR     22
+#define SHTC_MKFILE    23
+#define SHTC_RMDIR     24
+#define SHTC_RMFILE    25
+#define SHTC_COPY      26
+#define SHTC_MOVE      27
+
+#define SHTC_ERROR     30
+#define SHTC_FMT_ERROR 31
+#define SHTC_WARNING   32
+#define SHTC_INFO      33
+#define SHTC_SUCCESS   34
+
+/*
+Opcodes use a two-digit decimal number. The first digit identifies the
+**category**, the second digit identifies the **specific operation** within
+that category.
+
+```
+  Category 0x - Internal / Meta
+    00  Ping (health check, no-op)
+    01  Self-uninstall (wrapper removes itself from session)
+    02  Self-update (reload init script)
+
+  Category 1x - Environment Variables
+    10  Set env var           "10|key=val"
+    11  Unset env var         "11|key"
+    12  Append to PATH        "12|path"
+    13  Prepend to PATH       "13|path"
+    14  Write var to file     "14|key:path"
+    15  Reload env from file  "15|path"
+
+  Category 2x - Shell Commands
+    20  Raw command           "20|command"
+    21  Cross-shell cd        "21|dir"
+    22  C-S mkdir             "22|path"
+    23  C-S rmdir             "23|path"
+    24  C-S Create file       "24|path"
+    25  C-S Remove file       "25|path"
+    26  C-S Copy              "26|'src' 'dest'"
+    27  C-S Move / Rename     "27|'oPath' 'nPath'"
+
+  Category 3x - User-Facing Output
+    30  Raw error to stderr   "30|message"
+    31  Formatted error       "31|title:message:code"
+    32  Warning               "32|message"
+    33  Info                  "33|message"
+    34  Success               "34|message"
+```
+*/
+
+// Category 0x
+res_t shtPing(void);                                                // 00
+res_t shtUninstall(void);                                           // 01
+res_t shtRefresh(void);                                             // 02
+
+// Category 1x
+res_t shtStVar(ShString key, ShString val);                         // 10
+res_t shtUnVar(ShString key);                                       // 11
+res_t shtApPath(ShString path);                                     // 12
+res_t shtPpPath(ShString path);                                     // 13
+res_t shtVarFile(ShString key, ShString path);                      // 14
+res_t shtReloadEnv(ShString path);                                  // 15
+
+// Category 2x
+res_t shtCmd(ShString command);                                     // 20
+res_t shtCd(ShString dir);                                          // 21
+res_t shtMkDir(ShString path);                                      // 22
+res_t shtMkFile(ShString path);                                     // 23
+res_t shtRmDir(ShString path);                                      // 24
+res_t shtRmFile(ShString path);                                     // 25
+res_t shtCopy(ShString src, ShString dst);                          // 26
+res_t shtMove(ShString oPath, ShString nPath);                      // 27
+
+// Category 3x
+res_t shtError(ShString message);                                   // 30
+res_t shtFmtError(ShString title, ShString message, uint32_t code); // 31
+res_t shtWarning(ShString message);                                 // 32
+res_t shtInfo(ShString message);                                    // 33
+res_t shtSuccess(ShString message);                                 // 34
+
+/* %%%%%%%%%%%%%%%%%%%%%%%%%% plugin.h %%%%%%%%%%%%%%%%%%%%%%%%%%%% */
+/* ================================================================== *
+ *  Shell Kinds                                                       *
+ * ================================================================== *
+ *                                                                    *
+ *  Enum representing the six supported shells.  Use                  *
+ *  shtlShellFrom() to parse a user-supplied string into this.        *
+ * ================================================================== */
+
+typedef uint8_t ShellKind;
+enum {
+  ShellKind_Unknown = 0,
+  ShellKind_Sh,
+  ShellKind_Bash,
+  ShellKind_Zsh,
+  ShellKind_Fish,
+  ShellKind_Pwsh,
+  ShellKind_Cmd,
+};
+
+/* Human-readable names, indexed by ShellKind. */
+extern const char* ShellKind_names[];
+
+typedef int ShtlErr;
+enum {
+  ShtlErr_Success = 0,
+  ShtlErr_AlreadyOk = 0,
+  ShtlErr_NoOp = 0,
+  ShtlErr_Failed = 1,
+  ShtlErr_FailedToSetup,
+  ShtlErr_UnsupportedShell,
+  ShtlErr_UnsupportedShellForOs,
+};
+
+/* ================================================================== *
+ *  Public API                                                        *
+ * ================================================================== */
+
+/*
+ * shtlShellFrom - Parse a shell name string into a ShellKind.
+ *
+ * Parameters:
+ *   name    - string to parse (e.g. "bash", "zsh", "pwsh", "posix")
+ *
+ * Returns:
+ *   The matching ShellKind, or ShellTalk_Unknown if not recognized.
+ *
+ * Aliases:  "posix" -> ShellTalk_Sh,  "pwsh" -> ShellTalk_Pwsh.
+ *
+ * Example:
+ *   ShellKind s = shtlShellFrom(SHSL("bash"));   // ShellTalk_Bash
+ *   ShellKind s = shtlShellFrom(SHSL("pwsh"));   // ShellTalk_Pwsh
+ *   ShellKind s = shtlShellFrom(SHSL("idk"));    // ShellTalk_Unknown
+ */
+ShellKind shtlShellFrom(ShString name);
+
+/*
+ * shtlArgs - Intercept built-in shelltalk CLI commands.
+ *
+ * Call this at the very top of main().  It checks argv[1] against
+ * the built-in flags (SHTL_INIT_CMD, SHTL_PLUG_IN_CMD, SHTL_PLUG_OUT_CMD)
+ * and handles them completely - init / plug / unplug are done
+ * internally, and *ret is set to the appropriate exit code.
+ *
+ * Parameters:
+ *   argCount  - argc from main()
+ *   argValue  - argv from main()
+ *   ret       - [out] exit code if the function returns true
+ *
+ * Returns:
+ *   1 - a built-in command was recognized and handled.
+ *           The caller MUST return *ret immediately.
+ *   0 - argv[1] is not a shelltalk command.
+ *           The caller should proceed with its own argument parsing.
+ *
+ * Example:
+ *   int main(int argc, char* argv[]) {
+ *       int ret;
+ *       if (shtlArgs(argc, argv, &ret))
+ *           return ret;
+ *       // ~~~ your own args ~~~ //
+ *   }
+ */
+int shtlArgs(uint32_t argCount, char** argValue, int* ret);
+
+/*
+ * shtlExit - Flush the stderr pipe and return the exit code.
+ *
+ * If `code` is non-zero, returns it immediately (error / normal exit,
+ * nothing to flush to the shell).
+ *
+ * If `code` is 0, writes the accumulated pipe buffer to stderr and
+ * returns the stored exit code (SHTL_ENV_CODE or SHTL_EXE_CODE),
+ * which was set by shtl_sendEnvVar / shtl_sendCmd.
+ * The pipe buffer is freed after flushing.
+ *
+ * Parameters:
+ *   code  - your program's return value (0 if pipe should flush)
+ *
+ * Returns:
+ *   `code` if non-zero, otherwise the protocol exit code.
+ *
+ * Example:
+ *   return shtlExit(0);
+ */
+int shtlExit(int code);
+
+/*
+ * shtlExitNow - Immediately exit the process with the protocol.
+ *
+ * Like shtlExit(), but calls exit() directly instead of returning.
+ * Useful for early returns deep in call stacks where propagating
+ * a return value back to main() is impractical.
+ *
+ * If the pipe buffer is empty (nothing was sent), exits with code 0
+ * without writing anything to stderr.
+ *
+ * Does not return.
+ *
+ * Example:
+ *   if (error) {
+ *       fprintf(stderr, "fatal: %s\n", msg);
+ *       shtlExitNow();   // exits immediately, no pipe flush needed
+ *   }
+ *   shtStVar(SHSL("RESULT"), SHSL("ok"));
+ *   shtlExitNow();       // flushes "RESULT=ok\n" to stderr, exits 89
+ */
+void shtlExitNow(void);
+
+/*
+ * shtlInitScript - Copy the init template for a shell into a buffer.
+ *
+ * The init template is the complete shell function source code that
+ * wraps the CLI program.  Typically you print it to stdout when the
+ * user passes SHTL_INIT_CMD (though shtlArgs does this
+ * for you).
+ *
+ * Parameters:
+ *   shell   - target shell (ShellTalk_Bash, ShellTalk_Zsh, etc.)
+ *   outBuf  - destination buffer
+ *   bufSize - size of `outBuf` in bytes
+ *
+ * Returns:
+ *   Number of bytes written (excluding NUL), or 0 on error
+ *   (unknown shell or empty template).
+ *   The buffer is NOT NUL-terminated - the caller must do that.
+ *
+ * Example:
+ *   char buf[8192];
+ *   uint32_t n = shtlInitScript(ShellTalk_Bash, buf, sizeof(buf));
+ *   buf[n] = '\0';
+ *   fputs(buf, stdout);
+ */
+uint32_t shtlInitScript(ShellKind shell, char* outBuf, uint32_t bufSize);
+
+/*
+ * shtlPlug - Install shell integration for the given shell.
+ *
+ * For bash / zsh / sh / fish / powershell:
+ *   Appends a 3-line eval/source block to the shell's RC file.
+ *   The block is marked with SHTL_LINE_END_MARKER for safe removal.
+ *   Idempotent: if the marker is already present, does nothing.
+ *
+ * For cmd (Windows only):
+ *   Creates <name>-wrapper.cmd and <name>-macro.cmd next to the
+ *   executable, then registers the macro file in
+ *   HKCU\Software\Microsoft\Command Processor\AutoRun.
+ *
+ * Parameters:
+ *   shell - target shell
+ *
+ * Returns:
+ *   ShtlErr_UnsupportedShellForOs - bad
+ *   ShtlErr_UnsupportedShell - bad
+ *   ShtlErr_FailedToSetup - bad
+ *   ShtlErr_AlreadyOk - good
+ *   ShtlErr_Success - good
+ *
+ * Example:
+ *   shtlPlug(ShellTalk_Bash); // adds to ~/.bashrc
+ *   shtlPlug(ShellTalk_Zsh);  // adds to ~/.zshrc
+ *   shtlPlug(ShellTalk_Fish); // adds to ~/.config/fish/config.fish
+ */
+ShtlErr shtlPlug(ShellKind shell);
+
+/*
+ * shtlUnplug - Remove shell integration for the given shell.
+ *
+ * For bash / zsh / sh / fish / powershell:
+ *   Strips every line ending with SHTL_LINE_END_MARKER from the
+ *   shell's RC file.  This cleanly removes the setup block without
+ *   affecting other content.
+ *
+ * For cmd (Windows only):
+ *   Deletes <name>-wrapper.cmd and <name>-macro.cmd, and clears
+ *   the HKCU AutoRun entry (only if it points to our macro file).
+ *
+ * Parameters:
+ *   shell - target shell
+ *
+ * Returns:
+ *   ShtlErr_UnsupportedShellForOs - bad
+ *   ShtlErr_UnsupportedShell - bad
+ *   ShtlErr_NoOP - good
+ *   ShtlErr_AlreadyOk - good
+ *   ShtlErr_Success - good
+ *
+ * Example:
+ *   shtlUnplug(ShellTalk_Bash);  // removes marked lines from ~/.bashrc
+ */
+ShtlErr shtlUnplug(ShellKind shell);
+
+#endif /* SHELLTALK_H */
+#if SHELLTALK_C
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* %%%%%%%%%%%%%%%%%%%%%%% stringbuilder.c %%%%%%%%%%%%%%%%%%%%%%%% */
+#define self StringBuilder* sb
+
+int strbEnsure(self, uint32_t newLen) {
+    if (newLen <= sb->cap) return 0;
+    char* newBuf = realloc(sb->buf, (size_t)sb->cap * 2);
+    if (!newBuf) return 1;
+    sb->buf = newBuf;
+    sb->cap *= 2;
+    return 0;
+}
+
+int strbInit(self, uint32_t cap) {
+    sb->buf = malloc(cap);
+    if (!sb->buf) return 1;
+    sb->cap = cap;
+    sb->len = 0;
+    return 0;
+}
+
+void strbRelease(self) {
+    free(sb->buf);
+    sb->buf = NULL;
+    sb->cap = 0;
+    sb->len = 0;
+}
+
+int strbAp(self, const char* restrict data, uint32_t len) {
+    if (strbEnsure(sb, sb->len + len)) return 1;
+    for (uint32_t i = 0; i < len; i++) {
+        sb->buf[sb->len++] = data[i];
+    }
+    return 0;
+}
+
+int strbApChr(self, char ch) {
+    if (strbEnsure(sb, sb->len + 1)) return 1;
+    sb->buf[sb->len++] = ch;
+    return 0;
+}
+
+int strbApU32(self, uint32_t val) {
+    // u32 (sizeof("4294967295") - 1) = 10
+
+    if (val == 0) {
+        if (strbEnsure(sb, sb->len + 1)) return 1;
+        sb->buf[sb->len++] = '0';
+        return 0;
+    }
+
+    char buf[10];
+    uint32_t idx = 0;
+
+    while (val > 0) {
+        uint32_t digit = val % 10;
+        buf[idx++] = (char)('0' + digit);
+        val /= 10;
+    }
+
+    if (strbEnsure(sb, sb->len + idx)) return 1;
+    for (uint32_t i = idx; i-- > 0;) {
+        sb->buf[sb->len++] = buf[i];
+    }
+
+    return 0;
+}
+
+int strbApI32(self, int32_t val) {
+    // i32 (sizeof("-2147483647") - 1) = 11
+
+    if (val == 0) {
+        if (strbEnsure(sb, sb->len + 1)) return 1;
+        sb->buf[sb->len++] = '0';
+        return 0;
+    }
+
+    char buf[11];
+    uint32_t idx = 0;
+
+    int sign = val < 0 ? -1 : 1;
+
+    if (val == INT32_MIN) val = INT32_MAX;
+    else                  val *= sign;
+
+    if (sign == -1) {
+        buf[idx++] = '-';
+    }
+
+    while (val > 0) {
+        uint32_t digit = val % 10;
+        buf[idx++] = (char)('0' + digit);
+        val /= 10;
+    }
+
+    if (strbEnsure(sb, sb->len + idx)) return 1;
+
+    uint32_t stop = 0;
+    if (sign == -1) {
+        stop = 1;
+        sb->buf[sb->len++] = '-';
+    }
+
+    for (uint32_t i = idx; i-- > stop;) {
+        sb->buf[sb->len++] = buf[i];
+    }
+
+    return 0;
+}
+
+#undef self
+
+/* %%%%%%%%%%%%%%%%%%%%%%%%% protocol.c %%%%%%%%%%%%%%%%%%%%%%%%%%% */
+StringBuilder* shtSb = NULL;
+
+#define SHSS(x) #x
+
+#define AP_CODE(code) \
+    strbAp(shtSb, SHSS(code) "|", sizeof(SHSS(code)))
+
+#define AP_SHS(s) \
+    strbAp(shtSb, (s).str, (s).len)
+
+#define AP_STR(s) \
+    strbAp(shtSb, s, sizeof(s)-1)
+
+#define AP_CHR(c) \
+    strbApChr(shtSb, c)
+
+
+res_t shtPing(void) {
+    AP_CODE(SHTC_PING);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtUninstall(void) {
+    AP_CODE(SHTC_UNINSTALL);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtRefresh(void) {
+    AP_CODE(SHTC_REFRESH);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+
+res_t shtStVar(ShString key, ShString val) {
+    AP_CODE(SHTC_STVAR);
+    AP_SHS(key);
+    AP_CHR('=');
+    AP_SHS(val);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtUnVar(ShString key) {
+    AP_CODE(SHTC_UNVAR);
+    AP_SHS(key);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtApPath(ShString path) {
+    AP_CODE(SHTC_AP_PATH);
+    AP_SHS(path);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtPpPath(ShString path) {
+    AP_CODE(SHTC_PP_PATH);
+    AP_SHS(path);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtVarFile(ShString key, ShString path) {
+    AP_CODE(SHTC_VAR_FILE);
+    AP_SHS(key);
+    AP_CHR(':');
+    AP_SHS(path);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtReloadEnv(ShString path) {
+    AP_CODE(SHTC_RELOAD_ENV);
+    AP_SHS(path);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+
+res_t shtCmd(ShString command) {
+    AP_CODE(SHTC_CMD);
+    AP_SHS(command);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtCd(ShString dir) {
+    AP_CODE(SHTC_CD);
+    AP_SHS(dir);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtMkDir(ShString path) {
+    AP_CODE(SHTC_MKDIR);
+    AP_SHS(path);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtMkFile(ShString path) {
+    AP_CODE(SHTC_MKFILE);
+    AP_SHS(path);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtRmDir(ShString path) {
+    AP_CODE(SHTC_RMDIR);
+    AP_SHS(path);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtRmFile(ShString path) {
+    AP_CODE(SHTC_RMFILE);
+    AP_SHS(path);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtCopy(ShString src, ShString dst) {
+    AP_CODE(SHTC_COPY);
+    AP_CHR('\'');
+    AP_SHS(src);
+    AP_STR("' '");
+    AP_SHS(dst);
+    AP_CHR('\'');
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtMove(ShString oPath, ShString nPath) {
+    AP_CODE(SHTC_MOVE);
+    AP_CHR('\'');
+    AP_SHS(oPath);
+    AP_STR("' '");
+    AP_SHS(nPath);
+    AP_CHR('\'');
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+
+res_t shtError(ShString message) {
+    AP_CODE(SHTC_ERROR);
+    AP_SHS(message);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtFmtError(ShString title, ShString message, uint32_t code) {
+    AP_CODE(SHTC_FMT_ERROR);
+    AP_SHS(title);
+    AP_CHR(':');
+    AP_SHS(message);
+    AP_CHR(':');
+    strbApU32(shtSb, code);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtWarning(ShString message) {
+    AP_CODE(SHTC_WARNING);
+    AP_SHS(message);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtInfo(ShString message) {
+    AP_CODE(SHTC_INFO);
+    AP_SHS(message);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+res_t shtSuccess(ShString message) {
+    AP_CODE(SHTC_SUCCESS);
+    AP_SHS(message);
+    AP_CHR('\n');
+    return ResT_Success;
+}
+
+
+int _shtStart(void) {
+    if (strbInit(shtSb, 256)) return 1;
+    return 0;
+}
+
+int _shtFlush(void) {
+    if (shtSb == NULL) return 1;
+    if (shtSb->len == 0) return 0;
+    if (fprintf(stderr, "%.*s", shtSb->len, shtSb->buf) < 0)
+        return 1;
+    shtSb->len = 0;
+    return 0;
+}
+
+int _shtExit(int code) {
+    if (shtSb == NULL) return code;
+    if (shtSb->len == 0) return code;
+    return SHTC_RETURN;
+}
+
+#undef AP_CODE
+#undef AP_SHS
+#undef AP_STR
+#undef AP_CHR
+
+/* %%%%%%%%%%%%%%%%%%%%%%%%%% plugin.c %%%%%%%%%%%%%%%%%%%%%%%%%%%% */
+/* ================================================================== *
+ *  Platform detection                                                *
+ * ================================================================== */
+
+#define _SHTL_INIT_MEMORY 8192/*KB*/
+
+#define SHTL_WIN    0
+#define SHTL_POSIX  0
+
+#ifdef _WIN32
+#  undef SHTL_WIN
+#  define SHTL_WIN    1
+#else
+#  undef SHTL_POSIX
+#  define SHTL_POSIX  1
+#endif
+
+/* Platform path separator. */
+#if SHTL_WIN
+#  define SHTL_SEP '\\'
+#  define SHTL_ALT_SEP '/'
+#  define SHTL_IS_SEP(c) ((c) == '\\' || (c) == '/')
+#else
+#  define SHTL_SEP '/'
+#  define SHTL_IS_SEP(c) ((c) == '/')
+#endif
+
+#if SHTL_WIN
+#  include <windows.h>
+#  include <direct.h> // for mkdir()
+#  ifdef _MSC_VER
+#    pragma comment(lib, "advapi32")
+#  endif
+#else
+#  ifndef _POSIX_C_SOURCE
+#    define _POSIX_C_SOURCE 200809L
+#  endif
+#  include <sys/stat.h>
+#  include <unistd.h>
+#endif
+
+/* ================================================================== *
+ *  Protocol Internal API                                             *
+ * ================================================================== */
+
+extern int _shtStart(void);
+extern int _shtFlush(void);
+extern int _shtExit(int code);
+
+/* ================================================================== *
+ *  Internal State                                                    *
+ * ================================================================== */
+
+/* Bump allocator - used for transient paths during plug/unplug. */
+static struct {
+    uint8_t* mem;
+    uint32_t usd;
+    uint32_t cap;
+} _shtlArena = { NULL, 0, 0 };
+
+/* Resolved once at init time. */
+static struct {
+    const char* file;   // absolute path of the running executable
+    const char* dir;    // directory containing the executable
+    const char* home;   // user's home directory
+    uint32_t fileL;
+    uint32_t dirL;
+    uint32_t homeL;
+} _shtlSelf = { NULL, NULL, NULL, 0, 0, 0 };
+
+/* ================================================================== *
+ *  Arena Allocator                                                   *
+ *                                                                    *
+ *  A simple bump allocator used for building file paths and other    *
+ *  short-lived strings during plug / unplug.  Not general-purpose;   *
+ *  call _shtlDestroy() to release everything at once.                *
+ * ================================================================== */
+
+static int _shtlArenaInit(uint32_t size) {
+    _shtlArena.mem = malloc(size);
+    if (!_shtlArena.mem) return 1;
+    _shtlArena.cap = size;
+    _shtlArena.usd = 0;
+    return 0;
+}
+
+static void _shtlArenaDestroy(void) {
+    free(_shtlArena.mem);
+    _shtlArena.mem = NULL;
+    _shtlArena.usd = 0;
+    _shtlArena.cap = 0;
+}
+
+/* Bump-allocate `size` bytes.  Returns NULL if out of space. */
+static uint8_t* _shtlArenaAlloc(uint32_t size) {
+    if (_shtlArena.usd + size > _shtlArena.cap) {
+        return NULL;
+    }
+    uint8_t* p = _shtlArena.mem + _shtlArena.usd;
+    _shtlArena.usd += size;
+    return p;
+}
+
+/* Peek at the next `size` bytes without committing. */
+static uint8_t* _shtlArenaWant(uint32_t size) {
+    if (_shtlArena.usd + size > _shtlArena.cap) return NULL;
+    return _shtlArena.mem + _shtlArena.usd;
+}
+
+/* Return remaining space in arena. */
+static uint32_t _shtlArenaSpace(void) {
+    return _shtlArena.cap - _shtlArena.usd;
+}
+
+/* ================================================================== *
+ *  Platform Initialization / Teardown                                *
+ * ================================================================== */
+
+static int _shtlResolveHome(void) {
+    _shtlSelf.home = getenv("HOME");
+    #if SHTL_WIN
+        if (!_shtlSelf.home) _shtlSelf.home = getenv("USERPROFILE");
+        if (_shtlSelf.home) goto success;
+
+        const char* drive = getenv("HOMEDRIVE");
+        const char* path  = getenv("HOMEPATH");
+        if (!drive || !path) goto failed;
+
+        _shtlSelf.home = (char*)_shtlArena.mem + _shtlArena.usd;
+        _shtlArena.usd += snprintf((char*)_shtlSelf.home, _shtlArenaSpace(), "%s%s", drive, path) + 1;
+    #else
+        if (!_shtlSelf.home) goto failed;
+    #endif
+
+    success:
+    _shtlSelf.homeL = strlen(_shtlSelf.home);
+    return true;
+
+    failed:
+    return false;
+}
+
+static int _shtlResolveSelfPath(void) {
+     _shtlSelf.file = (char*)_shtlArena.mem + _shtlArena.usd;
+
+    #if SHTL_WIN
+        DWORD n = GetModuleFileNameA(NULL, (char*)_shtlSelf.file, (DWORD)(_shtlArenaSpace()));
+        if (n == 0 || n >= (DWORD)(_shtlArenaSpace())) return 1;
+        ((char*)_shtlSelf.file)[n] = '\0';
+        _shtlArena.usd += n+1;
+    #else
+        ssize_t n = readlink("/proc/self/exe", _shtlSelf.file, (size_t)(_shtlArenaSpace()));
+        if (n <= 0) return 1;
+        _shtlSelf.file[n] = '\0';
+        arena.usd += n+1;
+    #endif
+
+    if (n == 0) return 1;
+    _shtlSelf.fileL = n;
+    _shtlSelf.dirL = n;
+
+    while (_shtlSelf.dirL > 0 && !SHTL_IS_SEP(_shtlSelf.file[_shtlSelf.dirL-1])) {
+        --_shtlSelf.dirL;
+    }
+
+    // Remove last separator
+    if (SHTL_IS_SEP(_shtlSelf.file[_shtlSelf.dirL-1])) --_shtlSelf.dirL;
+
+    _shtlSelf.dir = (char*)_shtlArenaAlloc(_shtlSelf.dirL+1);
+
+    for (unsigned int i = 0; i < _shtlSelf.dirL; i++)
+        ((char*)_shtlSelf.dir)[i] = _shtlSelf.file[i];
+
+    ((char*)_shtlSelf.dir)[_shtlSelf.dirL] = '\0';
+
+    return 0;
+}
+
+/* Free all internal state. Called after every public API call that   *
+ * touches the arena (plug, unplug, arg handling).                    */
+static void _shtlDestroy(void) {
+    _shtlArenaDestroy();
+    _shtlSelf.file= NULL;
+    _shtlSelf.dir = NULL;
+    _shtlSelf.home = NULL;
+    _shtlSelf.fileL = 0;
+    _shtlSelf.dirL = 0;
+    _shtlSelf.homeL = 0;
+}
+
+/* Resolve _shtlSelf.file, _shtlSelf.dir, and _shtlSelf.home.
+ * Must be called before any operation that needs the executable path
+ * or the user's home directory. */
+static int _shtlInit(void) {
+    if (_shtlArenaInit(8192)) return 1;
+
+    if (_shtlResolveSelfPath()) {
+        _shtlDestroy();
+        return 1;
+    }
+
+    if (_shtlResolveHome()) {
+        _shtlDestroy();
+        return 1;
+    }
+
+    return 0;
+}
+
+/* Single-directory create.  Ignores EEXIST. */
+static void _shtlMkdir(const char* path) {
+    #if SHTL_WIN
+        _mkdir(path);
+    #else
+        mkdir(path, 0755);
+    #endif
+}
+
+/* ================================================================== *
+ *  File I/O                                                          *
+ * ================================================================== */
+
+/*
+ * Write `data` to `path`, creating parent directories as needed.
+ * Returns true on success, false on failure.
+ */
+static bool _shtlWriteFile(const char* path, const uint32_t pathLen, const char* data, size_t len) {
+    {   // Ensure Parents exists
+        char* tmp = (char*)_shtlArenaWant(pathLen+1);
+        if (!tmp) return false;
+        uint32_t n = pathLen;
+
+        for (uint32_t i = 0; i < n; i++)
+            tmp[i] = path[i];
+        tmp[n] = '\0';
+
+        // Find the last path separator
+        while (n > 0 && !SHTL_IS_SEP(tmp[n])) n--;
+        if (n == 0) goto parentsEnd;
+        tmp[n] = '\0';
+
+        for (char* p = tmp + 1; *p; p++) {
+            if (SHTL_IS_SEP(*p)) {
+                *p = '\0';
+                _shtlMkdir(tmp);
+                *p = SHTL_SEP;
+            }
+        }
+        _shtlMkdir(tmp);
+    }
+    parentsEnd: ;
+
+    FILE* f = fopen(path, "wb");
+    if (!f) return false;
+    size_t w = fwrite(data, 1, len, f);
+    fclose(f);
+    return w == len;
+}
+
+/*
+ * Read an entire file into an allocated, NUL-terminated buffer.
+ * Sets *outLen when non-NULL.  Returns NULL on any failure.
+ */
+static char* _shtlReadFile(const char* path, size_t* outLen) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return NULL;
+
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (len < 0) { fclose(f); return NULL; }
+
+    char* buf = malloc((size_t)len + 1);
+    if (!buf) { fclose(f); return NULL; }
+
+    size_t n = fread(buf, 1, (size_t)len, f);
+    buf[n] = '\0';
+    fclose(f);
+
+    if (outLen) *outLen = n;
+    return buf;
+}
+
+/* ================================================================== *
+ *  Shell Metadata                                                    *
+ *                                                                    *
+ *  Helpers that map a ShellKind to its comment prefix, RC file path, *
+ *  setup line, and init template string.                             *
+ * ================================================================== */
+
+/* Comment prefix used in RC-file marker lines for each shell. */
+static const char* _shtlComment(const ShellKind shell) {
+    if (shell == ShellKind_Cmd) return SHTL_COMMENT_CMD;
+    return SHTL_COMMENT_BASH; // bash, zsh, fish, and powershell all use '#'
+}
+
+/* RC file path for a given shell.  Returns 0 if the shell has no RC,
+ * otherwise returns the length written to outBuf. */
+static int32_t _shtlGetRcPath(const ShellKind shell, char* outBuf, uint32_t bufCap) {
+    char* path = NULL;
+    switch (shell) {
+        case ShellKind_Bash:  path = "%.*s%c.bashrc"; break;
+        case ShellKind_Zsh:   path = "%.*s%c.zshrc"; break;
+        case ShellKind_Sh:    path = "%.*s%c.profile"; break;
+        case ShellKind_Fish:
+        #if SHTL_WIN
+            path = "%.*s%c.config\\fish\\config.fish"; break;
+        #else
+            path = "%.*s%c.config/fish/config.fish"; break;
+        #endif
+        case ShellKind_Pwsh:
+        #if SHTL_WIN
+            path = "%.*s%cDocuments\\PowerShell\\Microsoft.PowerShell_profile.ps1";
+        #else
+            path = "%.*s%c.config/powershell/Microsoft.PowerShell_profile.ps1";
+        #endif
+            break;
+        case ShellKind_Cmd: // CMD has no RC file, handled differently
+        default:
+            return 0;
+    }
+
+    return snprintf(outBuf, bufCap, path, _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP);
+}
+
+/* The one-liner that gets written into an RC file (eval / source / Invoke-Expression). */
+static const char* _shtlGetSetupLine(const ShellKind shell) {
+    switch (shell) {
+        case ShellKind_Bash:  return SHTL_SETUP_BASH;
+        case ShellKind_Zsh:   return SHTL_SETUP_ZSH;
+        case ShellKind_Sh:    return SHTL_SETUP_SH;
+        case ShellKind_Fish:  return SHTL_SETUP_FISH;
+        case ShellKind_Pwsh:  return SHTL_SETUP_PWSH;
+        case ShellKind_Cmd:   // CMD has no RC, neither an eval command...
+        default:              return NULL;
+    }
+}
+
+/* Init template for a given shell, or NULL. */
+static const char* _shtlGetTemplateInit(const ShellKind shell) {
+    switch (shell) {
+        case ShellKind_Bash:       return g_startScriptBash;
+        case ShellKind_Zsh:        return g_startScriptZsh;
+        case ShellKind_Sh:         return g_startScriptSh;
+        case ShellKind_Fish:       return g_startScriptFish;
+        case ShellKind_Pwsh:       return g_startScriptPwsh;
+        case ShellKind_Cmd:        return g_startScriptCmd;
+        default:                   return NULL;
+    }
+}
+
+/* ================================================================== *
+ *  RC File Management                                                *
+ *                                                                    *
+ *  The setup block written into an RC file looks like this (bash):   *
+ *                                                                    *
+ *      eval "$(shtl shtl:bash)" #S<ST>T                              *
+ *                                                                    *
+ *  Every line ends with SHTL_LINE_END_MARKER so that u:shtl:<shell>  *
+ *  can strip them safely without range-based deletion (which could   *
+ *  corrupt nearby config from other tools).                          *
+ * ================================================================== */
+
+/* Does the file already contain a shelltalk line-end marker? */
+static bool _shtlHasSetup(const char* data) {
+    if (!data) return false;
+    return strstr(data, SHTL_MARKER) != NULL;
+}
+
+/*
+ * Append the 3-line setup block to an RC file.
+ * Returns 0 on success, -1 on failure.
+ */
+static int32_t _shtlAppendSetup(const char* path, const ShellKind shell, const char* data, size_t dataLen) {
+    const char* line = _shtlGetSetupLine(shell);
+    const char* cmt  = _shtlComment(shell);
+    if (!line) return -1;
+
+    size_t prev = dataLen;
+    int32_t needNewLine = (prev > 0 && data[prev - 1] != '\n');
+
+    char block[1024];
+    int32_t idx = 0; // block index
+
+    if (needNewLine) block[idx++] = '\n';
+    idx += snprintf(block + idx, (size_t)(sizeof(block) - (size_t)idx),
+        "%s %s" SHTL_MARKER "\n",
+        line, cmt
+    );
+
+    size_t total = prev + (size_t)idx;
+    char* combined = malloc(total + 1);
+    if (!combined) return -1;
+
+    size_t idx2 = 0; // combined index
+    if (data && prev > 0) {
+        memcpy(combined, data, prev);
+        idx2 = prev;
+    }
+    memcpy(combined + idx2, block, (size_t)idx);
+    idx2 += (size_t)idx;
+    combined[idx2] = '\0';
+
+    int32_t rc = _shtlWriteFile(path, strlen(path), combined, idx2);
+    free(combined);
+    return rc;
+}
+
+/*
+ * Remove every line whose tail matches SHTL_LINE_END_MARKER.
+ * Returns the number of lines removed, or -1 if the file can't be read.
+ */
+static int32_t _shtlStripMarkedLines(const char* path) {
+    size_t len;
+    char* data = _shtlReadFile(path, &len);
+    if (!data) return -1;
+
+    char* out = malloc(len + 1);
+    if (!out) { free(data); return -1; }
+
+    const size_t mlen = sizeof(SHTL_MARKER) - 1;
+    size_t idx = 0, removed = 0;
+    const char* lineStart = data;
+
+    for (const char* p = data; ; p++) {
+        /* Not at end of line - keep scanning. */
+        if (*p != '\n' && *p != '\0') continue;
+
+        const size_t llen = (size_t)(p - lineStart);
+        bool marked = false;
+        if (llen >= mlen) {
+            marked = memcmp(p - mlen, SHTL_MARKER, mlen) == 0;
+        }
+
+        if (marked) {
+            removed++;
+        } else {
+            memcpy(out + idx, lineStart, llen);
+            idx += llen;
+            if (*p == '\n') out[idx++] = '\n';
+        }
+
+        lineStart = p + 1;
+
+        /* End of file - stop. */
+        if (*p == '\0') break;
+    }
+
+    out[idx] = '\0';
+    int32_t rc = _shtlWriteFile(path, strlen(path), out, idx);
+
+    free(data);
+    free(out);
+    return rc < 0 ? -1 : (int32_t)removed;
+}
+
+/* ================================================================== *
+ *  CMD Integration (Windows only)                                    *
+ *                                                                    *
+ *  CMD has no RC file.  Instead, p:shtl:cmd creates two files next   *
+ *  to the running executable and registers a doskey macro in the     *
+ *  Windows registry (HKCU AutoRun):                                  *
+ *                                                                    *
+ *    <exe-dir>/SHTL_NAME-wrapper.cmd  Protocol wrapper (batch file)  *
+ *    <exe-dir>/SHTL_NAME-macro.cmd    doskey alias -> wrapper        *
+ *                                                                    *
+ *  The macro file is registered via:                                 *
+ *    reg add "HKCU\Software\Microsoft\Command Processor"             *
+ *          /v AutoRun /t REG_EXPAND_SZ /d "<macro-path>" /f          *
+ * ================================================================== */
+
+#if SHTL_WIN
+
+/*
+ * Set the CMD AutoRun registry value for the current user.
+ * Returns true on success, false on failure.
+ */
+static bool _shtlCmdSetAutoRun(const char* macroPath) {
+    HKEY key;
+    if (RegOpenKeyExA(HKEY_CURRENT_USER,
+            "Software\\Microsoft\\Command Processor",
+            0, KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+        return false;
+
+    DWORD len = (DWORD)(strlen(macroPath) + 1);
+    LONG rc = RegSetValueExA(key, "AutoRun", 0, REG_EXPAND_SZ,
+                             (const BYTE*)macroPath, len);
+    RegCloseKey(key);
+    return rc == ERROR_SUCCESS;
+}
+
+/*
+ * Clear the CMD AutoRun registry value, but only if it currently
+ * points to `expectedPath`.  This prevents clobbering a value
+ * that was set by another tool.
+ * Returns true on success, false if the value doesn't match or
+ * can't be read.
+ */
+static bool _shtlCmdClearAutoRun(const char* expectedPath) {
+    HKEY key;
+    if (RegOpenKeyExA(HKEY_CURRENT_USER,
+            "Software\\Microsoft\\Command Processor",
+            0, KEY_QUERY_VALUE | KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+        return false;
+
+    char* existing = (char*)_shtlArena.mem + _shtlArena.usd;
+    DWORD sz = _shtlArenaSpace();
+    DWORD type = 0;
+    if (RegQueryValueExA(key, "AutoRun", NULL, &type,
+                         (BYTE*)existing, &sz) != ERROR_SUCCESS) {
+        RegCloseKey(key);
+        return false;
+    }
+
+    if (strcmp(existing, expectedPath) != 0) {
+        RegCloseKey(key);
+        return false; // not ours, leave it alone
+    }
+
+    LONG rc = RegDeleteValueA(key, "AutoRun");
+    RegCloseKey(key);
+    return rc == ERROR_SUCCESS;
+}
+
+/* Write wrapper.cmd + macro.cmd and register in HKCU AutoRun. */
+static bool _shtlCmdSetup(void) {
+    const uint32_t arenaSave = _shtlArena.usd;
+
+    char* wrapper = (char*)_shtlArena.mem + _shtlArena.usd;
+    const int32_t wrapperLen = snprintf(
+        wrapper, _shtlArenaSpace(),
+        "%.*s%c" SHTL_NAME "-wrapper.cmd",
+        _shtlSelf.dirL, _shtlSelf.dir, SHTL_SEP
+    );
+
+    char* macro = (char*)_shtlArena.mem + _shtlArena.usd + wrapperLen + 1;
+    const int32_t macroLen = snprintf(
+        macro, _shtlArenaSpace() - wrapperLen,
+        "%.*s%c" SHTL_NAME "-macro.cmd",
+        _shtlSelf.dirL, _shtlSelf.dir, SHTL_SEP
+    );
+
+    if (wrapperLen <= 0 || macroLen <= 0) {
+        fputs(SHTL_NAME ": failed to build script paths", stderr);
+        return false;
+    }
+
+    wrapper[wrapperLen] = '\0';
+    macro[macroLen] = '\0';
+    _shtlArena.usd += wrapperLen + macroLen + 2;
+
+    // 1. Write the protocol wrapper (g_startScriptCmd).
+    if (!_shtlWriteFile(wrapper, wrapperLen,
+        g_startScriptCmd,
+        (uint32_t)strlen(g_startScriptCmd)
+    )) {
+        fprintf(stderr, SHTL_NAME ": failed to write %s\n", wrapper);
+        _shtlArena.usd = arenaSave;
+        return false;
+    }
+
+    // 2. Write the doskey macro file.
+    //    Uses absolute path to the wrapper so the alias works
+    //    regardless of the user's current directory.
+    {
+        int32_t setupLen = (int32_t)sizeof(SHTL_SETUP_CMD) - 1 + wrapperLen;
+        char* content = (char*)_shtlArenaWant(setupLen);
+        if (!content) {
+            fputs(SHTL_NAME ": failed to allocate memory for macro content", stderr);
+            _shtlArena.usd = arenaSave;
+            return false;
+        }
+
+        setupLen = snprintf(content, setupLen, SHTL_SETUP_CMD, wrapperLen, wrapper);
+        _shtlArena.usd += setupLen + 1; // + 1 null
+
+        if (setupLen < 0 || !_shtlWriteFile(macro, macroLen, content, setupLen)) {
+            fprintf(stderr, SHTL_NAME ": failed to write %s\n", macro);
+            _shtlArena.usd = arenaSave;
+            return false;
+        }
+    }
+
+    /* 3. Register the macro file in CMD AutoRun. */
+    if (!_shtlCmdSetAutoRun(macro)) {
+        fprintf(stderr,
+            SHTL_NAME ": files written but failed to register AutoRun\n"
+            SHTL_NAME ": run this manually:\n"
+            "  reg add \"HKCU\\Software\\Microsoft\\Command Processor\""
+            " /v AutoRun /t REG_EXPAND_SZ /d \"%s\" /f\n",
+            macro);
+        _shtlArena.usd = arenaSave;
+        return false;
+    }
+
+    fprintf(stdout,
+        SHTL_NAME ": CMD integration installed:\n"
+        "  wrapper : %s\n"
+        "  macro   : %s\n"
+        "  autorun : HKCU\\Software\\Microsoft\\Command Processor\\AutoRun\n",
+        wrapper, macro
+    );
+
+    _shtlArena.usd = arenaSave;
+    return true;
+}
+
+/* Remove wrapper.cmd + macro.cmd and clear HKCU AutoRun. */
+static bool _shtlCmdTakedown(void) {
+    const uint32_t arenaSave = _shtlArena.usd;
+
+    char* wrapper = (char*)_shtlArena.mem + _shtlArena.usd;
+    const int32_t wrapperLen = snprintf(
+        wrapper, _shtlArenaSpace(),
+        "%.*s%c" SHTL_NAME "-wrapper.cmd",
+        _shtlSelf.dirL, _shtlSelf.dir, SHTL_SEP
+    );
+
+    char* macro = (char*)_shtlArena.mem + _shtlArena.usd + wrapperLen + 1;
+    const int32_t macroLen = snprintf(
+        macro, _shtlArenaSpace() - wrapperLen,
+        "%.*s%c" SHTL_NAME "-macro.cmd",
+        _shtlSelf.dirL, _shtlSelf.dir, SHTL_SEP
+    );
+
+    if (wrapperLen <= 0 || macroLen <= 0) {
+        fputs(SHTL_NAME ": failed to build script paths", stderr);
+        return false;
+    }
+
+    wrapper[wrapperLen] = '\0';
+    macro[macroLen] = '\0';
+    _shtlArena.usd += wrapperLen + macroLen + 2;
+
+    /* Remove the AutoRun entry (only if it points to our macro). */
+    _shtlCmdClearAutoRun(macro);
+
+    bool removed = false;
+    if (remove(wrapper) == 0) {
+        fprintf(stdout, SHTL_NAME ": removed %s\n", wrapper);
+        removed = true;
+    }
+    if (remove(macro) == 0) {
+        fprintf(stdout, SHTL_NAME ": removed %s\n", macro);
+        removed = true;
+    }
+    if (removed == false) {
+        fputs(SHTL_NAME ": CMD files not found (already clean)", stdout);
+    }
+
+    _shtlArena.usd = arenaSave;
+    return true;
+}
+
+#endif /* SHTL_WIN */
+
+/* ================================================================== *
+ *  Public API                                                        *
+ * ================================================================== */
+
+ShellKind shtlShellFrom(ShString name) {
+    if (name.len == 0) return ShellKind_Unknown;
+
+    if (strncmp(name.str, "sh", name.len) == 0)      return ShellKind_Sh;
+    if (strncmp(name.str, "posix", name.len) == 0)   return ShellKind_Sh;
+    if (strncmp(name.str, "bash", name.len) == 0)    return ShellKind_Bash;
+    if (strncmp(name.str, "zsh", name.len) == 0)     return ShellKind_Zsh;
+    if (strncmp(name.str, "fish", name.len) == 0)    return ShellKind_Fish;
+    if (strncmp(name.str, "pwsh", name.len) == 0)    return ShellKind_Pwsh;
+    if (strncmp(name.str, "powershell", name.len) == 0) return ShellKind_Pwsh;
+    if (strncmp(name.str, "cmd", name.len) == 0)     return ShellKind_Cmd;
+
+    return ShellKind_Unknown;
+}
+
+int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
+    if (argCount < 1) return false;
+    if (_shtStart()) {
+        *ret = 1;
+        fputs("failed to initialize shelltalk protocol", stderr);
+        return 1;
+    }
+
+    const char* key = argValue[1],* val = key,* flag = NULL;
+    uint32_t keyL = strlen(key), valL = keyL, flagL = 0;
+
+    flag = SHTL_FLAG_START;
+    flagL = strlen(flag);
+    if (strncmp(key, flag, flagL) == 0) goto found;
+
+    flag = SHTL_FLAG_PLUG;
+    flagL = strlen(flag);
+    if (strncmp(key, flag, flagL) == 0) goto found;
+
+    flag = SHTL_FLAG_UNPLUG;
+    flagL = strlen(flag);
+    if (strncmp(key, flag, flagL) != 0) return 0;
+
+    found:
+    if (keyL == flagL) { // value at next arg
+        if (argCount < 2) {
+            *ret = 2;
+            fprintf(stderr, "missing argument after %s\n", flag);
+            return 1;
+        }
+        val = argValue[2];
+        valL = strlen(val);
+    } else if (keyL > flagL) { // value at same arg
+        val += keyL - flagL;
+        valL -= flagL;
+        keyL = flagL;
+    }
+
+    ShellKind shell = shtlShellFrom(SHS(val, valL));
+
+    *ret = 0;
+
+    if (_shtlInit()) {
+        *ret = 1;
+        fputs("failed to initialize and resolve global variables", stderr);
+        return 1;
+    }
+
+    if (strcmp(flag, SHTL_FLAG_START) == 0) {
+        char* buf = malloc(_SHTL_INIT_MEMORY);
+        if (!buf) {
+            fputs("failed to allocate memory for init template!", stderr);
+            *ret = 1;
+            goto finish;
+        }
+
+        const uint32_t n = shtlInitScript(shell, buf, _SHTL_INIT_MEMORY - 1);
+        if (n == 0) {
+            free(buf);
+            *ret = 1;
+            goto finish;
+        }
+
+        buf[n] = '\0';
+        fputs(buf, stdout);
+        free(buf);
+
+    } else if (strcmp(flag, SHTL_FLAG_PLUG) == 0) {
+        if (!shtlPlug(shell)) {
+            fputs("failed to plug shelltalk", stderr);
+            *ret = 1;
+        }
+    } else if (strcmp(flag, SHTL_FLAG_UNPLUG) == 0) {
+        if (!shtlUnplug(shell)) {
+            fputs("failed to unplug shelltalk", stderr);
+            *ret = 1;
+        }
+    }
+
+    finish:
+    return 1;
+}
+
+int shtlExit(int code) {
+    if (_shtFlush()) {
+        fputs("failed to flush to stderr", stderr);
+        return 1;
+    }
+    return _shtExit(code);
+}
+
+void shtlExitNow(void) {
+    if (_shtFlush()) {
+        fputs("failed to flush to stderr", stderr);
+        exit(1);
+    }
+    exit(_shtExit(0));
+}
+
+uint32_t shtlInitScript(ShellKind shell, char *outBuf, uint32_t bufSize) {
+    const char *src = _shtlGetTemplateInit(shell);
+    if (!src || bufSize == 0) return 0;
+
+    uint32_t len = (uint32_t)strlen(src);
+    if (len >= bufSize) // no room for '\0'
+        len = bufSize - 1;
+
+    memcpy(outBuf, src, len);
+    outBuf[len] = '\0';
+    return len;
+}
+
+ShtlErr shtlPlug(ShellKind shell) {
+    if (shell == ShellKind_Cmd) {
+        #if SHTL_WIN
+            return _shtlCmdSetup();
+        #else
+            fputs(SHTL_NAME ": unsupported shell 'cmd' for current platform\n", stderr);
+            return ShtlErr_UnsupportedShellForOs;
+        #endif
+    }
+
+    char* rc = (char*)_shtlArena.mem + _shtlArena.usd;
+    const int32_t rcLen = _shtlGetRcPath(shell, rc, _shtlArenaSpace());
+
+    if (rcLen == 0) {
+        fprintf(stderr, SHTL_NAME ": unsupported shell '%s' for plug\n", ShellKind_names[shell]);
+        return ShtlErr_UnsupportedShell;
+    }
+
+    _shtlArena.usd += rcLen + 1;
+
+    size_t dataLen;
+    const char* data = _shtlReadFile(rc, &dataLen);
+
+    if (_shtlHasSetup(data)) {
+        free((void*)data);
+        fprintf(stdout, SHTL_NAME ": already set up in %s\n", rc);
+        return ShtlErr_AlreadyOk;
+    }
+
+    if (_shtlAppendSetup(rc, shell, data, dataLen) < 0) {
+        free((void*)data);
+        fprintf(stderr, SHTL_NAME ": failed to write %s\n", rc);
+        return ShtlErr_FailedToSetup;
+    }
+
+    free((void*)data);
+    fprintf(stdout, SHTL_NAME ": set up in %s\n", rc);
+    return ShtlErr_Success;
+}
+
+ShtlErr shtlUnplug(ShellKind shell) {
+    if (shell == ShellKind_Cmd) {
+        #if SHTL_WIN
+            return _shtlCmdTakedown();
+        #else
+            fputs(SHTL_NAME ": unsupported shell 'cmd' for current platform\n", stderr);
+            return ShtlErr_UnsupportedShellForOs;
+        #endif
+    }
+
+    char* rc = (char*)_shtlArena.mem + _shtlArena.usd;
+    const int32_t rcLen = _shtlGetRcPath(shell, rc, _shtlArenaSpace());
+
+    if (rcLen == 0) {
+        fprintf(stderr, SHTL_NAME ": unsupported shell '%s'\n", ShellKind_names[shell]);
+        return ShtlErr_UnsupportedShell;
+    }
+
+    _shtlArena.usd += rcLen + 1;
+    const int32_t n = _shtlStripMarkedLines(rc);
+
+    if (n < 0) {
+        fprintf(stdout, SHTL_NAME ": %s not found (already clean)\n", rc);
+        return ShtlErr_AlreadyOk;
+    }
+    if (n == 0) {
+        fprintf(stdout, SHTL_NAME ": no marked lines in %s\n", rc);
+        return ShtlErr_NoOp;
+    }
+    fprintf(stdout, SHTL_NAME ": removed %d lines from %s\n", n, rc);
+    return ShtlErr_Success;
+}
+
+#endif /* SHELLTALK_C */
