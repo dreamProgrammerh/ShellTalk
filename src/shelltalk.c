@@ -13,8 +13,8 @@
 /*%PT%*///#include <stdlib.h>
 /*%PT%*///#include <string.h>
 /*%RM%*/
-/*%EP%*///../inc/shelltalk/stringbuilder.h
-/*%EP%*///../inc/shelltalk/shells.h
+/*%EP%*///$h/stringbuilder.h
+/*%EP%*///$h/shells.h
 /*%EP%*///./stringbuilder.c
 /*%EP%*///./protocol.c
 /*%EP%*///./plugin.c

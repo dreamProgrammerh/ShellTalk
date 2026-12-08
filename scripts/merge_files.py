@@ -7,6 +7,8 @@ from typing import NoReturn
 # Dirs
 DIR_INPUT = "configs"
 DIR_OUTPUT = "inc"
+DIR_C = "src"
+DIR_H = "inc/shelltalk"
 
 # Files
 FILE_INPUT = "shelltalk.h.template"
@@ -36,6 +38,11 @@ TM_H_FILE = "h-code"
 TM_C_FILE = "c-code"
 
 # Maps
+MAP_PATH_ROOTS = [
+    ('$c', DIR_C),
+    ('$h', DIR_H),
+]
+
 MAP_COMMENT = [
     (HS_COMMENT_A, HS_COMMENT_A_END, HS_COMMENT_A_BLOCK),
     (HS_COMMENT_B, HS_COMMENT_B_END, HS_COMMENT_B_BLOCK),
@@ -79,27 +86,15 @@ def _substitute(template: str, subs: dict[str, str], rgx: re.Pattern[str]) -> st
 
     return rgx.sub(repl, template)
 
-def _getDirOfPath(path: str) -> tuple[str, str]:
-    lastSep = -1
+def _innerPathPass(curDir: Path, pathStr: str) -> Path:
+    for root in MAP_PATH_ROOTS:
+        if pathStr.startswith(root[0]+'/'):
+            return Path(root[1] + '/' + pathStr[len(root[0]):])
 
-    for i in range(len(path)-1, 0, -1):
-        if path[i] == '/' or path[i] == '\\':
-            lastSep = i
-            break
+    if pathStr.startswith('./'):
+        return curDir.joinpath(pathStr)
 
-    if lastSep == -1:
-        return (path, "")
-
-    return (path[:lastSep], path[lastSep+1:])
-
-def _getNameOfPath(path: str, dir: str) -> str:
-    return Path(dir).joinpath(path).name;
-
-def _getContentOfPath(path: str, dir: str) -> str | None:
-    p = Path(dir).joinpath(path)
-    if not p.exists():
-        return None
-    return p.read_text(encoding="utf-8")
+    return Path(pathStr)
 
 def _fileTitle(name: str) -> str:
     MAX_WIDTH = 64
@@ -167,13 +162,14 @@ def _goWalk(mainPath: str) -> str:
     sb: list[str] = []
     stack: list[WalkFrame] = []
 
-    dir, name = _getDirOfPath(mainPath)
-    file = _getContentOfPath(name, dir)
-    if file is None:
-        _error(f'file {mainPath} not found')
+    mPath = Path(mainPath)
+    mDir = mPath.parent
+    if not mPath.exists():
+        _error(f'file {mPath.stem} not found')
         return ""
 
-    stack.append(WalkFrame(file, 0, 0))
+    mContent = mPath.read_text(encoding="utf-8")
+    stack.append(WalkFrame(mContent, 0, 0))
 
     while len(stack) != 0:
         f = stack[-1]
@@ -223,15 +219,16 @@ def _goWalk(mainPath: str) -> str:
             continue
 
         if hint == HT_EXPEND:
-            innerPath = hintContent.strip()
+            iPath = _innerPathPass(mDir, hintContent.strip())
 
-            file = _getContentOfPath(innerPath, dir)
-            if file is None:
-                _error(f'file {innerPath} not found')
+            if not iPath.exists():
+                _error(f'file {iPath.stem} not found')
                 continue
 
-            sb.append(f'\n/* {_fileTitle(_getNameOfPath(innerPath, dir))} */\n')
-            stack.append(WalkFrame(file, 0, 0))
+            iContent = iPath.read_text(encoding="utf-8")
+            stack.append(WalkFrame(iContent, 0, 0))
+
+            sb.append(f'\n/* {_fileTitle(iPath.name)} */\n')
             continue
 
         _error('unknown hint')
