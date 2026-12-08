@@ -1,4 +1,4 @@
-#include "shelltalk/shelltalk.h"
+#include "shelltalk.h"
 
 int main(int argc, char* argv[]) {
     int ret;
@@ -12,4 +12,4 @@ int main(int argc, char* argv[]) {
 }
 
 #define SHELLTALK_C 1
-#include "shelltalk/shelltalk.h"
+#include "shelltalk.h"
