@@ -4,4 +4,6 @@
 #endif /* SHELLTALK_H */
 #if SHELLTALK_C
 <%c-code%>
+#undef SHELLTALK_C
+#define SHELLTALK_C 0
 #endif /* SHELLTALK_C */
