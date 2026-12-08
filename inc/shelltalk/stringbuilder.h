@@ -20,5 +20,5 @@ int strbApU32(self, uint32_t val);
 int strbApI32(self, int32_t val);
 
 #undef self
-
+/*%RM%*/
 /*%RM%*/#endif /* SHELLTALK_STRB_H */

@@ -13,6 +13,9 @@
 /*%PT%*///#include <stdlib.h>
 /*%PT%*///#include <string.h>
 /*%RM%*/
+/*%EP%*///../inc/shelltalk/stringbuilder.h
+/*%EP%*///../inc/shelltalk/shells.h
 /*%EP%*///./stringbuilder.c
 /*%EP%*///./protocol.c
 /*%EP%*///./plugin.c
+/* TODO fix this when shells.c is available %EP%*///./shells.c
