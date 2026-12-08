@@ -1,4 +1,4 @@
-#ifndef SHTL_CONFIG_H
-#define SHTL_CONFIG_H
+/*%RM%*/#ifndef SHELLTALK_CONFIG_H
+/*%RM%*/#define SHELLTALK_CONFIG_H 1
 
-#endif // SHTL_CONFIG_H
+/*%RM%*/#endif // SHELLTALK_CONFIG_H

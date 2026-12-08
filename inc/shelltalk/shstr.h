@@ -1,7 +1,7 @@
-#ifndef SHELLTALK_SHSTR_H
-#define SHELLTALK_SHSTR_H 1
-#include <stdint.h>
-
+/*%RM%*/#ifndef SHELLTALK_SHSTR_H
+/*%RM%*/#define SHELLTALK_SHSTR_H 1
+/*%RM%*/#include <stdint.h>
+/*%RM%*/
 typedef struct ShString ShString;
 struct ShString {
     const char* const   str;
@@ -10,5 +10,5 @@ struct ShString {
 
 #define SHS(string, length) ((ShString){string,length})
 #define SHSL(string) ((ShString){string,sizeof(string)-1})
-
-#endif /* SHELLTALK_SHSTR_H */
+/*%RM%*/
+/*%RM%*/#endif /* SHELLTALK_SHSTR_H */

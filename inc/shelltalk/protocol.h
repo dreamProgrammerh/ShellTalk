@@ -1,8 +1,8 @@
-#ifndef SHELLTALK_PROTOCOL_H
-#define SHELLTALK_PROTOCOL_H 1
-#include <stdint.h>
-#include "./shstr.h"
-
+/*%RM%*/#ifndef SHELLTALK_PROTOCOL_H
+/*%RM%*/#define SHELLTALK_PROTOCOL_H 1
+/*%RM%*/#include <stdint.h>
+/*%RM%*/#include "./shstr.h"
+/*%RM%*/
 typedef int res_t;
 enum {
   ResT_Fail     = -1,
@@ -103,5 +103,5 @@ res_t shtFmtError(ShString title, ShString message, uint32_t code); // 31
 res_t shtWarning(ShString message);                                 // 32
 res_t shtInfo(ShString message);                                    // 33
 res_t shtSuccess(ShString message);                                 // 34
-
-#endif /* SHELLTALK_PROTOCOL_H */
+/*%RM%*/
+/*%RM%*/#endif /* SHELLTALK_PROTOCOL_H */

@@ -1,9 +1,8 @@
-#ifndef SHELLTALK_PLUGIN_H
-#define SHELLTALK_PLUGIN_H 1
-#include <stdint.h>
-#include <stdbool.h>
-#include "./shstr.h"
-
+/*%RM%*/#ifndef SHELLTALK_PLUGIN_H
+/*%RM%*/#define SHELLTALK_PLUGIN_H 1
+/*%RM%*/#include <stdint.h>
+/*%RM%*/#include "./shstr.h"
+/*%RM%*/
 /* ================================================================== *
  *  Shell Kinds                                                       *
  * ================================================================== *
@@ -214,5 +213,5 @@ ShtlErr shtlPlug(ShellKind shell);
  *   shtlUnplug(ShellTalk_Bash);  // removes marked lines from ~/.bashrc
  */
 ShtlErr shtlUnplug(ShellKind shell);
-
-#endif /* SHELLTALK_PLUGIN_H */
+/*%RM%*/
+/*%RM%*/#endif /* SHELLTALK_PLUGIN_H */

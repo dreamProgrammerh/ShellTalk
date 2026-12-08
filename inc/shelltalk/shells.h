@@ -1,7 +1,10 @@
-#ifndef SHELLTALK_SHELLS_H
-#define SHELLTALK_SHELLS_H 1
-#include "config.h"
-
+/*%RM%*/#ifndef SHELLTALK_SHELLS_H
+/*%RM%*/#define SHELLTALK_SHELLS_H 1
+/*%RM%*/#include "config.h"
+/*%RM%*/#if !SHELLTALK_CONFIG_H
+/*%RM%*/#  error "shells.h: missing config.h include"
+/*%RM%*/#endif
+/*%RM%*/
 /* ============================================================ *
  * Macros                                                       *
  * ============================================================ */
@@ -84,5 +87,5 @@ extern const char* g_startScriptCmd;
  * > Use HKCU for current user only, or HKLM for all users (requires admin)
  * > The /d value must be the full absolute path to your macro file.
  */
-
-#endif /* SHELLTALK_SHELLS_H */
+/*%RM%*/
+/*%RM%*/#endif /* SHELLTALK_SHELLS_H */
