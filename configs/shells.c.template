@@ -18,7 +18,7 @@
 #  define InitConfig(S) S
 #else
 #  define LineEnd "\n"
-#  define CmdInLineEnd "\n"
+#  define CmdInlineEnd "\n"
 #  define InitConfig(S) S
 #endif
 
