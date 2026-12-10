@@ -82,6 +82,6 @@ while IFS= read -r _st_line || [ -n "$_st_line" ]; do
       printf 'info: %s\n' "$_st_payload" >&2 ;;
     34) # success: "34|message"
       printf 'success: %s\n' "$_st_payload" >&2 ;;
-    *) ;;                                             # unknown opcode: skip
+    *) ;; # unknown opcode: skip
   esac
 done <<< "$_st_wire"
