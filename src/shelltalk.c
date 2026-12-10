@@ -18,4 +18,4 @@
 /*%EP%*///./stringbuilder.c
 /*%EP%*///./protocol.c
 /*%EP%*///./plugin.c
-/* TODO fix this when shells.c is available %EP%*///./shells.c
+/*%EP%*///./shells.c

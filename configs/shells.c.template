@@ -1,10 +1,10 @@
-#include "shelltalk/shells.h"
-#include "shelltalk/protocol.h"
-
-#if !SHELLTALK_PROTOCOL_H
-#  error "shells.c: require protocol.h for SHTC_RETURN"
-#endif
-
+/*%RM%*/#include "shelltalk/shells.h"
+/*%RM%*/#include "shelltalk/protocol.h"
+/*%RM%*/
+/*%RM%*/#if !SHELLTALK_PROTOCOL_H
+/*%RM%*/#  error "shells.c: require protocol.h for SHTC_RETURN"
+/*%RM%*/#endif
+/*%RM%*/
 #define SHTL_CODE SHTC_RETURN
 
 /* ============================================================ *
