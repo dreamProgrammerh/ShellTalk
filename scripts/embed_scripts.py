@@ -11,8 +11,8 @@ FILE_ZSH = "init-zsh.sh"
 FILE_FISH = "init-fish.fish"
 FILE_PWSH = "init-powershell.ps1"
 FILE_CMD = "init-cmd.bat"
-FILE_INPUT = "config.c.template"
-FILE_OUTPUT = "config.c"
+FILE_INPUT = "shells.c.template"
+FILE_OUTPUT = "shells.c"
 
 # Template placeholders
 TM_BASH = "bash-script"
@@ -26,6 +26,7 @@ TM_CMD = "cmd-script"
 CF_NAME = "name"
 CF_UNIQUE = "unique"
 CF_CODE = "code"
+CF_START_FLAG = "start-flag"
 CF_END_FLAG = "end-flag"
 CF_END_MSG = "end-msg"
 
@@ -33,6 +34,7 @@ CF_END_MSG = "end-msg"
 MC_NAME = "SHTL_NAME"
 MC_UNIQUE = "SHTL_UNIQUE"
 MC_CODE = "SHTL_CODE"
+MC_START_FLAG = "SHTL_FLAG_START"
 MC_END_FLAG = "SHTL_FLAG_END"
 MC_END_MSG = "SHTL_END_MSG"
 MC_LINE_END = "LineEnd"
@@ -59,9 +61,18 @@ MAP_CONFIGS = [
     (CF_NAME, MC_NAME, PAT_STR),
     (CF_UNIQUE, MC_UNIQUE, PAT_STR),
     (CF_CODE, MC_CODE, PAT_NON_STR),
+    (CF_START_FLAG, MC_START_FLAG, PAT_STR),
     (CF_END_FLAG, MC_END_FLAG, PAT_STR),
     (CF_END_MSG, MC_END_MSG, PAT_STR),
 ]
+MAP_COMMENTS = {
+    TM_BASH: "#",
+    TM_SH: "#",
+    TM_ZSH: "#",
+    TM_FISH: "#",
+    TM_PWSH: "#",
+    TM_CMD: "::",
+}
 
 # Placeholder
 PH_START = "<%"
@@ -72,6 +83,14 @@ PH_CF_RGX = re.compile(
 PH_TM_RGX = re.compile(
     f"{PH_START}({'|'.join(x[0] for x in MAP_TEMPLATES)}){PH_END}"
 )
+
+# Inline-comment regex per shell kind.  `#` for most shells, `::` for cmd.
+# Lookbehind requires whitespace or `&` before the comment marker so shell
+# syntax like ${var#pattern} is not mistaken for a comment.
+PH_INLINE_COMMENT_RGX = {
+    kind: re.compile(rf"(?<=[ \t&]){re.escape(cmt)}.*$")
+    for kind, cmt in MAP_COMMENTS.items()
+}
 
 def _substitute(template: str, subs: dict[str, str], rgx: re.Pattern[str]) -> str:
     def repl(m: re.Match[str]) -> str:
@@ -85,30 +104,36 @@ def _escapeSafe(template: str) -> str:
             .replace('"', '\\"')
     )
 
-def generateClangStringFrom(path: str, isCmd: bool) -> str:
+def _generateClangStringFrom(path: str, kind: str) -> str:
     sb: list[str] = []
     subs: dict[str, str] = {}
 
     for cfg, macro, pat in MAP_CONFIGS:
         subs[cfg] = pat.format(macro)
 
+    cmt = MAP_COMMENTS[kind]
+    line_end = MC_INLINE_LINE_END if kind == TM_CMD else MC_LINE_END
+    inline_rgx = PH_INLINE_COMMENT_RGX[kind]
+
     with open(path, "r") as f:
         for line in f:
             line = line.rstrip()
-            isBlank = len(line.lstrip()) == 0
+            stripped = line.lstrip()
 
-            if not isBlank:
-                line = _escapeSafe(line)
+            if not stripped or stripped.startswith(cmt):
+                continue
+
+            # Strip inline comments. Shell syntax like ${var#pattern} keeps its `#` because
+            #  it is not preceded by whitespace or &.
+            line = inline_rgx.sub("", line).rstrip()
+            if not line:
+                continue
+
+            line = _escapeSafe(line)
+            if PH_START in line:
                 line = _substitute(line, subs, PH_CF_RGX)
 
-            sb.append(
-                PAT_LINE.format(
-                line,
-                MC_LINE_END
-                    if not isCmd or isBlank
-                    else MC_INLINE_LINE_END,
-                )
-            )
+            sb.append(PAT_LINE.format(line, line_end))
 
     return "".join(sb)
 
@@ -117,9 +142,9 @@ def _generateTemplate(template: str) -> str:
 
     for tmpl, file in MAP_TEMPLATES:
         map[tmpl] = PAT_CONFIG.format(
-            generateClangStringFrom(
+            _generateClangStringFrom(
                 f"{DIR_INPUT}/{file}",
-                tmpl == TM_CMD
+                tmpl,
             )
         )
 
