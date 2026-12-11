@@ -29,13 +29,15 @@ extern const char* ShellKind_names[];
 typedef int ShtlErr;
 enum {
   ShtlErr_Success = 0,
-  ShtlErr_AlreadyOk = 0,
-  ShtlErr_NoOp = 0,
+  ShtlErr_AlreadyOk = -1,
+  ShtlErr_NoOp = -2,
   ShtlErr_Failed = 1,
   ShtlErr_FailedToSetup,
   ShtlErr_UnsupportedShell,
   ShtlErr_UnsupportedShellForOs,
 };
+
+extern const char* ShtlErr_names[];
 
 /* ================================================================== *
  *  Public API                                                        *

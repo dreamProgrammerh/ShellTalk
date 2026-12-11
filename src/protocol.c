@@ -195,6 +195,10 @@ int _shtStart(void) {
     return 0;
 }
 
+void _shtEnd(void) {
+    strbRelease(&shtSb);
+}
+
 int _shtFlush(void) {
     if (shtSb.buf == NULL) return 1;
     if (shtSb.len == 0) return 0;

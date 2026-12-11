@@ -54,6 +54,7 @@
  * ================================================================== */
 
 extern int _shtStart(void);
+extern void _shtEnd(void);
 extern int _shtFlush(void);
 extern int _shtExit(int code);
 
@@ -69,6 +70,16 @@ const char* ShellKind_names[ShellKind_COUNT] = {
   "fish",
   "pwsh",
   "cmd",
+};
+
+const char* ShtlErr_names[ShellKind_COUNT] = {
+  "Success",
+  "AlreadyOk",
+  "NoOp",
+  "Failed",
+  "FailedToSetup",
+  "UnsupportedShell",
+  "UnsupportedShellForOs",
 };
 
 /* ================================================================== *
@@ -725,6 +736,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
         if (argCount <= 2) {
             *ret = 2;
             fprintf(stderr, "missing argument after %s\n", flag);
+            _shtEnd();
             return 1;
         }
         val = argValue[2];
@@ -742,6 +754,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
     if (_shtlInit()) {
         *ret = 1;
         fputs("failed to initialize and resolve global variables", stderr);
+        _shtEnd();
         return 1;
     }
 
@@ -756,6 +769,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
         const uint32_t n = shtlInitScript(shell, buf, _SHTL_INIT_MEMORY - 1);
         if (n == 0) {
             free(buf);
+            fprintf(stderr, "failed to get start script for shell (%s)\n", ShellKind_names[shell]);
             *ret = 1;
             goto finish;
         }
@@ -763,20 +777,49 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
         buf[n] = '\0';
         fputs(buf, stdout);
         free(buf);
-
     } else if (strcmp(flag, SHTL_FLAG_PLUG) == 0) {
-        if (!shtlPlug(shell)) {
-            fputs("failed to plug shelltalk", stderr);
-            *ret = 1;
+        ShtlErr e;
+        switch (e = shtlPlug(shell)) {
+            case ShtlErr_Success:
+            case ShtlErr_AlreadyOk:
+            case ShtlErr_NoOp:
+                goto finish;
+
+            case ShtlErr_Failed:
+            case ShtlErr_FailedToSetup:
+            case ShtlErr_UnsupportedShell:
+            case ShtlErr_UnsupportedShellForOs:
+                fprintf(stderr, "failed to plug shelltalk (%s)\n", ShtlErr_names[e]);
+                break;
+
+            default: while (1); // unreachable
         }
+
+        *ret = 1;
     } else if (strcmp(flag, SHTL_FLAG_UNPLUG) == 0) {
-        if (!shtlUnplug(shell)) {
-            fputs("failed to unplug shelltalk", stderr);
-            *ret = 1;
+        ShtlErr e;
+        switch (e = shtlUnplug(shell)) {
+            case ShtlErr_Success:
+            case ShtlErr_AlreadyOk:
+            case ShtlErr_NoOp:
+                goto finish;
+
+            case ShtlErr_Failed:
+            case ShtlErr_FailedToSetup:
+            case ShtlErr_UnsupportedShell:
+            case ShtlErr_UnsupportedShellForOs:
+                fprintf(stderr, "failed to unplug shelltalk (%s)\n", ShtlErr_names[e]);
+                break;
+
+            default: while (1); // unreachable
         }
+
+        *ret = 1;
     }
 
     finish:
+    _shtlDestroy();
+    _shtEnd();
     return 1;
 }
 
@@ -786,6 +829,8 @@ int shtlExit(int code) {
         fputs("failed to flush to stderr", stderr);
         return 1;
     }
+    _shtlDestroy();
+    _shtEnd();
     return code;
 }
 
@@ -795,6 +840,8 @@ void shtlExitNow(void) {
         fputs("failed to flush to stderr", stderr);
         exit(1);
     }
+    _shtlDestroy();
+    _shtEnd();
     exit(code);
 }
 
