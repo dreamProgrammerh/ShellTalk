@@ -20,6 +20,7 @@ enum {
   ShellKind_Fish,
   ShellKind_Pwsh,
   ShellKind_Cmd,
+  ShellKind_COUNT
 };
 
 /* Human-readable names, indexed by ShellKind. */

@@ -132,6 +132,7 @@ enum {
   ShellKind_Fish,
   ShellKind_Pwsh,
   ShellKind_Cmd,
+  ShellKind_COUNT
 };
 
 /* Human-readable names, indexed by ShellKind. */
@@ -814,6 +815,20 @@ int _shtExit(int code) {
 extern int _shtStart(void);
 extern int _shtFlush(void);
 extern int _shtExit(int code);
+
+/* ================================================================== *
+ *  ShellKind Names                                                   *
+ * ================================================================== */
+
+const char* ShellKind_names[ShellKind_COUNT] = {
+  "unknown",
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "pwsh",
+  "cmd",
+};
 
 /* ================================================================== *
  *  Internal State                                                    *
