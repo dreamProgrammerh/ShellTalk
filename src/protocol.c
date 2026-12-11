@@ -2,21 +2,21 @@
 /*%RM%*/#include "shelltalk/stringbuilder.h"
 /*%RM%*/#include <stdio.h>
 /*%RM%*/
-StringBuilder* shtSb = NULL;
+StringBuilder shtSb = {0};
 
 #define SHSS(x) #x
 
 #define AP_CODE(code) \
-    strbAp(shtSb, SHSS(code) "|", sizeof(SHSS(code)))
+    strbAp(&shtSb, SHSS(code) "|", sizeof(SHSS(code)))
 
 #define AP_SHS(s) \
-    strbAp(shtSb, (s).str, (s).len)
+    strbAp(&shtSb, (s).str, (s).len)
 
 #define AP_STR(s) \
-    strbAp(shtSb, s, sizeof(s)-1)
+    strbAp(&shtSb, s, sizeof(s)-1)
 
 #define AP_CHR(c) \
-    strbApChr(shtSb, c)
+    strbApChr(&shtSb, c)
 
 
 res_t shtPing(void) {
@@ -163,7 +163,7 @@ res_t shtFmtError(ShString title, ShString message, uint32_t code) {
     AP_CHR(':');
     AP_SHS(message);
     AP_CHR(':');
-    strbApU32(shtSb, code);
+    strbApU32(&shtSb, code);
     AP_CHR('\n');
     return ResT_Success;
 }
@@ -191,22 +191,22 @@ res_t shtSuccess(ShString message) {
 
 
 int _shtStart(void) {
-    if (strbInit(shtSb, 256)) return 1;
+    if (strbInit(&shtSb, 256)) return 1;
     return 0;
 }
 
 int _shtFlush(void) {
-    if (shtSb == NULL) return 1;
-    if (shtSb->len == 0) return 0;
-    if (fprintf(stderr, "%.*s", shtSb->len, shtSb->buf) < 0)
+    if (shtSb.buf == NULL) return 1;
+    if (shtSb.len == 0) return 0;
+    if (fprintf(stderr, "%.*s", shtSb.len, shtSb.buf) < 0)
         return 1;
-    shtSb->len = 0;
+    shtSb.len = 0;
     return 0;
 }
 
 int _shtExit(int code) {
-    if (shtSb == NULL) return code;
-    if (shtSb->len == 0) return code;
+    if (shtSb.buf == NULL) return code;
+    if (shtSb.len == 0) return code;
     return SHTC_RETURN;
 }
 

@@ -553,21 +553,21 @@ int strbApI32(self, int32_t val) {
 #undef self
 
 /* %%%%%%%%%%%%%%%%%%%%%%%%% protocol.c %%%%%%%%%%%%%%%%%%%%%%%%%%% */
-StringBuilder* shtSb = NULL;
+StringBuilder shtSb = {0};
 
 #define SHSS(x) #x
 
 #define AP_CODE(code) \
-    strbAp(shtSb, SHSS(code) "|", sizeof(SHSS(code)))
+    strbAp(&shtSb, SHSS(code) "|", sizeof(SHSS(code)))
 
 #define AP_SHS(s) \
-    strbAp(shtSb, (s).str, (s).len)
+    strbAp(&shtSb, (s).str, (s).len)
 
 #define AP_STR(s) \
-    strbAp(shtSb, s, sizeof(s)-1)
+    strbAp(&shtSb, s, sizeof(s)-1)
 
 #define AP_CHR(c) \
-    strbApChr(shtSb, c)
+    strbApChr(&shtSb, c)
 
 
 res_t shtPing(void) {
@@ -714,7 +714,7 @@ res_t shtFmtError(ShString title, ShString message, uint32_t code) {
     AP_CHR(':');
     AP_SHS(message);
     AP_CHR(':');
-    strbApU32(shtSb, code);
+    strbApU32(&shtSb, code);
     AP_CHR('\n');
     return ResT_Success;
 }
@@ -742,22 +742,22 @@ res_t shtSuccess(ShString message) {
 
 
 int _shtStart(void) {
-    if (strbInit(shtSb, 256)) return 1;
+    if (strbInit(&shtSb, 256)) return 1;
     return 0;
 }
 
 int _shtFlush(void) {
-    if (shtSb == NULL) return 1;
-    if (shtSb->len == 0) return 0;
-    if (fprintf(stderr, "%.*s", shtSb->len, shtSb->buf) < 0)
+    if (shtSb.buf == NULL) return 1;
+    if (shtSb.len == 0) return 0;
+    if (fprintf(stderr, "%.*s", shtSb.len, shtSb.buf) < 0)
         return 1;
-    shtSb->len = 0;
+    shtSb.len = 0;
     return 0;
 }
 
 int _shtExit(int code) {
-    if (shtSb == NULL) return code;
-    if (shtSb->len == 0) return code;
+    if (shtSb.buf == NULL) return code;
+    if (shtSb.len == 0) return code;
     return SHTC_RETURN;
 }
 
@@ -917,10 +917,10 @@ static int _shtlResolveHome(void) {
 
     success:
     _shtlSelf.homeL = strlen(_shtlSelf.home);
-    return true;
+    return 0;
 
     failed:
-    return false;
+    return 1;
 }
 
 static int _shtlResolveSelfPath(void) {
@@ -1457,12 +1457,12 @@ ShellKind shtlShellFrom(ShString name) {
 }
 
 int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
-    if (argCount < 1) return false;
     if (_shtStart()) {
         *ret = 1;
         fputs("failed to initialize shelltalk protocol", stderr);
         return 1;
     }
+    if (argCount <= 1) return false;
 
     const char* key = argValue[1],* val = key,* flag = NULL;
     uint32_t keyL = strlen(key), valL = keyL, flagL = 0;
@@ -1481,7 +1481,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
 
     found:
     if (keyL == flagL) { // value at next arg
-        if (argCount < 2) {
+        if (argCount <= 2) {
             *ret = 2;
             fprintf(stderr, "missing argument after %s\n", flag);
             return 1;
@@ -1489,7 +1489,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
         val = argValue[2];
         valL = strlen(val);
     } else if (keyL > flagL) { // value at same arg
-        val += keyL - flagL;
+        val += keyL - flagL + 1;
         valL -= flagL;
         keyL = flagL;
     }
@@ -1540,19 +1540,21 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
 }
 
 int shtlExit(int code) {
+    code = _shtExit(code);
     if (_shtFlush()) {
         fputs("failed to flush to stderr", stderr);
         return 1;
     }
-    return _shtExit(code);
+    return code;
 }
 
 void shtlExitNow(void) {
+    int code = _shtExit(0);
     if (_shtFlush()) {
         fputs("failed to flush to stderr", stderr);
         exit(1);
     }
-    exit(_shtExit(0));
+    exit(code);
 }
 
 uint32_t shtlInitScript(ShellKind shell, char *outBuf, uint32_t bufSize) {
