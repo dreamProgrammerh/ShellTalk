@@ -1,53 +1,44 @@
-CC = gcc
 PY = python3
-WFLAGS = -Wall -Wextra -Wpedantic -Werror
-CFLAGS = $(WFLAGS)
-DCFLAGS = -O0 -g $(WFLAGS)
-RCFLAGS = -O3
-BIN = bin
-OUT = shtl
+UPDATE = touch
 
 ENTRY = src/main.c
-SRCS =
+SRCS = \
+	src/plugin.c \
+	src/protocol.c \
+	src/shells.c \
+	src/shelltalk.c \
+	src/stringbuilder.c
 
-ifeq ($(OS),Windows_NT)
-	SHELL = powershell.exe
-	.SHELLFLAGS = -Command
-	OUT_EXT = .exe
-	C_STD = -std=c99
-	MKDIR = mkdir -f
-	RM = rm -f
-	RMDIR = rm -rf
-else
-	SHELL = sh
-	.SHELLFLAGS = -c
-	OUT_EXT =
-	C_STD = -std=c99
-	MKDIR = mkdir -p
-	RM = rm -f
-	RMDIR = rm -rf
-endif
+HDRS = \
+	inc/shelltalk/plugin.h \
+	inc/shelltalk/protocol.h \
+	inc/shelltalk/shells.h \
+	inc/shelltalk/shelltalk.h \
+	inc/shelltalk/shstr.h \
+	inc/shelltalk/stringbuilder.h
 
-TARGET = $(BIN)/$(OUT)$(OUT_EXT)
+CONFIGS = \
+	configs/init-bash.sh \
+	configs/init-posix.sh \
+	configs/init-zsh.sh \
+	configs/init-fish.fish \
+	configs/init-powershell.ps1 \
+	configs/init-cmd.bat
 
-all: $(TARGET)
+generate: ~embed ~merge
 
-$(TARGET): generate | $(BIN)
-	$(CC) $(C_STD) $(CFLAGS) -o $@ $(SRCS) $(ENTRY)
+regenerate:
+	@$(UPDATE) scripts/embed_scripts.py
+	@$(UPDATE) scripts/merge_files.py
+	@$(call generate)
 
-$(BIN):
-	$(MKDIR) $@
-
-generate: src/shelltalk_gen.py
+src/shells.c: scripts/embed_scripts.py | $(CONFIGS) configs/shells.c.template
 	$(PY) $<
 
-debug: generate | $(BIN)
-	$(CC) $(C_STD) $(DCFLAGS) -o $(TARGET) $(SRCS) $(ENTRY)
+inc/shelltalk.h: scripts/merge_files.py | $(SRCS) $(HDRS) configs/shelltalk.h.template
+	$(PY) $<
 
-release: generate | $(BIN)
-	$(CC) $(C_STD) $(RCFLAGS) -o $(TARGET) $(SRCS) $(ENTRY)
+~embed: src/shells.c
+~merge: inc/shelltalk.h
 
-clean:
-	$(RMDIR) $(BIN)
-
-.PHONY: clean generate debug release all
+.PHONY: generate regenerate ~embed ~merge
