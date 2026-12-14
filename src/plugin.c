@@ -111,6 +111,7 @@ static struct {
  *  call _shtlDestroy() to release everything at once.                *
  * ================================================================== */
 
+/* Initialize bump allocator with `size` bytes.  Returns 0 on success, 1 on failure. */
 static int _shtlArenaInit(uint32_t size) {
     _shtlArena.mem = malloc(size);
     if (!_shtlArena.mem) return 1;
@@ -119,11 +120,17 @@ static int _shtlArenaInit(uint32_t size) {
     return 0;
 }
 
+/* Free all arena memory and reset state. */
 static void _shtlArenaDestroy(void) {
     free(_shtlArena.mem);
     _shtlArena.mem = NULL;
     _shtlArena.usd = 0;
     _shtlArena.cap = 0;
+}
+
+/* Return pointer to next free byte in the arena. */
+static uint8_t* _shtlArenaPointer(void) {
+    return _shtlArena.mem + _shtlArena.usd;
 }
 
 /* Bump-allocate `size` bytes.  Returns NULL if out of space. */
@@ -134,6 +141,15 @@ static uint8_t* _shtlArenaAlloc(uint32_t size) {
     uint8_t* p = _shtlArena.mem + _shtlArena.usd;
     _shtlArena.usd += size;
     return p;
+}
+
+/* Release `size` bytes from the top of the arena bump pointer. */
+static void _shtlArenaDealloc(uint32_t size) {
+    if (_shtlArena.usd < size) {
+        _shtlArena.usd = 0;
+        return;
+    }
+    _shtlArena.usd -= size;
 }
 
 /* Peek at the next `size` bytes without committing. */
@@ -151,6 +167,7 @@ static uint32_t _shtlArenaSpace(void) {
  *  Platform Initialization / Teardown                                *
  * ================================================================== */
 
+/* Resolve user's home directory into _shtlSelf.home.  Returns 0 on success, 1 on failure. */
 static int _shtlResolveHome(void) {
     _shtlSelf.home = getenv("HOME");
     #if SHTL_WIN
@@ -161,7 +178,7 @@ static int _shtlResolveHome(void) {
         const char* path  = getenv("HOMEPATH");
         if (!drive || !path) goto failed;
 
-        _shtlSelf.home = (char*)_shtlArena.mem + _shtlArena.usd;
+        _shtlSelf.home = (char*)_shtlArenaPointer();
         _shtlArena.usd += snprintf((char*)_shtlSelf.home, _shtlArenaSpace(), "%s%s", drive, path) + 1;
     #else
         if (!_shtlSelf.home) goto failed;
@@ -175,8 +192,10 @@ static int _shtlResolveHome(void) {
     return 1;
 }
 
+/* Resolve running executable's path into _shtlSelf.file and _shtlSelf.dir.
+ * Returns 0 on success, 1 on failure. */
 static int _shtlResolveSelfPath(void) {
-     _shtlSelf.file = (char*)_shtlArena.mem + _shtlArena.usd;
+     _shtlSelf.file = (char*)_shtlArenaPointer();
 
     #if SHTL_WIN
         DWORD n = GetModuleFileNameA(NULL, (char*)_shtlSelf.file, (DWORD)(_shtlArenaSpace()));
@@ -293,28 +312,198 @@ static bool _shtlWriteFile(const char* path, const uint32_t pathLen, const char*
 }
 
 /*
- * Read an entire file into an allocated, NUL-terminated buffer.
- * Sets *outLen when non-NULL.  Returns NULL on any failure.
+ * Append `data` to `path`, creating parent directories as needed.
+ * Returns true on success, false on failure.
  */
-static char* _shtlReadFile(const char* path, size_t* outLen) {
+static bool _shtlAppendFile(const char* path, const uint32_t pathLen, const char* data, size_t len) {
+    {   // Ensure Parents exists
+        char* tmp = (char*)_shtlArenaWant(pathLen+1);
+        if (!tmp) return false;
+        uint32_t n = pathLen;
+
+        for (uint32_t i = 0; i < n; i++)
+            tmp[i] = path[i];
+        tmp[n] = '\0';
+
+        // Find the last path separator
+        while (n > 0 && !SHTL_IS_SEP(tmp[n])) n--;
+        if (n == 0) goto parentsEnd;
+        tmp[n] = '\0';
+
+        for (char* p = tmp + 1; *p; p++) {
+            if (SHTL_IS_SEP(*p)) {
+                *p = '\0';
+                _shtlMkdir(tmp);
+                *p = SHTL_SEP;
+            }
+        }
+        _shtlMkdir(tmp);
+    }
+    parentsEnd: ;
+
+    FILE* f = fopen(path, "ab");
+    if (!f) return false;
+    size_t w = fwrite(data, 1, len, f);
+    fclose(f);
+    return w == len;
+}
+
+/*
+ * Read an entire file into an allocated, NUL-terminated buffer.
+ * Sets *outLen when non-NULL.  Returns 0 on any failure.
+ */
+static size_t _shtlReadFile(const char* path, const uint32_t pathLen, char** out) {
+    (void) pathLen;
     FILE* f = fopen(path, "rb");
-    if (!f) return NULL;
+    if (!f) return 0;
 
     fseek(f, 0, SEEK_END);
     long len = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (len < 0) { fclose(f); return NULL; }
+    if (len < 0) { fclose(f); return 0; }
 
     char* buf = malloc((size_t)len + 1);
-    if (!buf) { fclose(f); return NULL; }
+    if (!buf) { fclose(f); return 0; }
 
     size_t n = fread(buf, 1, (size_t)len, f);
     buf[n] = '\0';
     fclose(f);
 
-    if (outLen) *outLen = n;
-    return buf;
+    *out = buf;
+    return (size_t)len;
 }
+
+/* ================================================================== *
+ *  CMD Integration (Windows only)                                    *
+ *                                                                    *
+ *  CMD uses "<home>/init.cmd" as its RC file.  The Windows registry  *
+ *  AutoRun value (HKCU\Software\Microsoft\Command Processor\AutoRun) *
+ *  is set to `call "<home>\init.cmd"` so every CMD session sources   *
+ *  it.  If the AutoRun value holds an inline script rather than a    *
+ *  path to an existing .cmd/.bat/.exe, the script is written to      *
+ *  init.cmd prefixed with `@echo off`.                               *
+ *                                                                    *
+ *  Registration:                                                     *
+ *    reg add "HKCU\Software\Microsoft\Command Processor"             *
+ *          /v AutoRun /t REG_EXPAND_SZ /d 'call "<home>\init.cmd"' /f*
+ * ================================================================== */
+
+#if SHTL_WIN
+
+/* Read CMD AutoRun registry value into `out`.  Returns bytes written,
+ * or 0 if not found or on failure. */
+static uint32_t _shtlCmdGetAutoRun(char* out, uint32_t outMax) {
+    DWORD size = 0;
+    LSTATUS st;
+
+    st = RegGetValueA(HKEY_CURRENT_USER, "Software\\Microsoft\\Command Processor",
+                      "AutoRun", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                      NULL, out, &size);
+
+    if (st != ERROR_SUCCESS) return 0;
+    if (size > outMax) return 0;
+
+    return (uint32_t)size;
+}
+
+/*
+ * Set the CMD AutoRun registry value for the current user.
+ * Returns true on success, false on failure.
+ */
+static bool _shtlCmdSetAutoRun(const char* content, uint32_t contentL) {
+    HKEY key;
+    if (RegOpenKeyExA(HKEY_CURRENT_USER,
+            "Software\\Microsoft\\Command Processor",
+            0, KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+        return false;
+
+    DWORD len = (DWORD)contentL + 1L;
+    LONG rc = RegSetValueExA(key, "AutoRun", 0, REG_EXPAND_SZ,
+                             (const BYTE*)content, len);
+    RegCloseKey(key);
+    return rc == ERROR_SUCCESS;
+}
+
+/* Helper: case-insensitive extension comparison (ASCII paths) */
+static int _shtlExtMatch(const char* name, uint32_t nameLen, const char* ext) {
+    uint32_t extLen = (uint32_t)strlen(ext);
+    if (nameLen < extLen) return 0;
+    const char* p = name + nameLen - extLen;
+    for (uint32_t i = 0; i < extLen; i++) {
+        char a = p[i], b = ext[i];
+        if (a >= 'A' && a <= 'Z') a += 32;
+        if (b >= 'A' && b <= 'Z') b += 32;
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
+/*
+ * Find whether AutoRun content is a path to an existing .cmd/.bat/.exe
+ * Returns pointer into `content` and its length via out params.
+ * Returns length 0 if not a path (i.e., it's a script/command line).
+ */
+static uint32_t _shtlCmdFindPath(const char* content, uint32_t contentLen,
+                                 const char** outPath, uint32_t* outPathLen) {
+    *outPath = NULL;
+    *outPathLen = 0;
+    if (!content || contentLen == 0) return 0;
+
+    const char* p = content;
+    uint32_t remaining = contentLen;
+
+    // Skip leading whitespace
+    while (remaining > 0 && (*p == ' ' || *p == '\t')) { p++; remaining--; }
+    if (remaining == 0) return 0;
+
+    // If it starts with a quote, extract the quoted segment
+    const char* pathStart;
+    uint32_t pathLen;
+
+    if (*p == '"') {
+        p++; remaining--; // skip opening quote
+        pathStart = p;
+        while (remaining > 0 && *p != '"') { p++; remaining--; }
+        if (remaining == 0) return 0; // unmatched quote, not a valid path
+        pathLen = (uint32_t)(p - pathStart);
+        // p now points at closing quote; skip it for trailing check
+        p++; remaining--;
+    } else {
+        // Unquoted: take the first token (up to whitespace)
+        pathStart = p;
+        while (remaining > 0 && *p != ' ' && *p != '\t') { p++; remaining--; }
+        pathLen = (uint32_t)(p - pathStart);
+    }
+
+    if (pathLen == 0 || pathLen >= MAX_PATH) return 0;
+
+    // Make a null-terminated copy for Windows API
+    char pathBuf[MAX_PATH];
+    memcpy(pathBuf, pathStart, pathLen);
+    pathBuf[pathLen] = '\0';
+
+    // Must have a recognized script/executable extension
+    if (!_shtlExtMatch(pathBuf, pathLen, ".cmd") &&
+        !_shtlExtMatch(pathBuf, pathLen, ".bat") &&
+        !_shtlExtMatch(pathBuf, pathLen, ".exe")) {
+        return 0;
+    }
+
+    // Must actually exist on disk
+    DWORD attr = GetFileAttributesA(pathBuf);
+    if (attr == INVALID_FILE_ATTRIBUTES) return 0; // [citation:3]
+    if (attr & FILE_ATTRIBUTE_DIRECTORY) return 0; // directory, not a script
+
+    // At this point it's a genuine path. Optionally: ensure nothing meaningful follows.
+    // If there's leftover non-whitespace (e.g., "script.cmd /arg"), still treat as path
+    // (arguments are allowed). For your rc-file use-case, returning the path is fine.
+
+    *outPath = pathStart;
+    *outPathLen = pathLen;
+    return pathLen;
+}
+
+#endif /* SHTL_WIN */
 
 /* ================================================================== *
  *  Shell Metadata                                                    *
@@ -329,8 +518,72 @@ static const char* _shtlComment(const ShellKind shell) {
     return SHTL_COMMENT_BASH; // bash, zsh, fish, and powershell all use '#'
 }
 
-/* RC file path for a given shell.  Returns 0 if the shell has no RC,
- * otherwise returns the length written to outBuf. */
+#define _CMDRC_ON_HOME "init.cmd"
+
+/* Build CMD RC file path and ensure AutoRun registry is set.
+ * Returns length written to outBuf, or -1 on failure. */
+static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
+    #if SHTL_WIN
+    int32_t res = 0;
+    uint32_t da = 0;
+    char* autorunContent = (char*)_shtlArenaAlloc(1024);
+    uint32_t autorunLen = _shtlCmdGetAutoRun(autorunContent, 1024);
+    da += 1024;
+
+    if (autorunLen == 0) {
+        char* buf = (char*)_shtlArenaAlloc(256);
+        da += 256;
+        int32_t n = snprintf(
+            buf, 256, "call \"%.*s%c" _CMDRC_ON_HOME "\"",
+            _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP
+        );
+
+        if (n > 256 || n < 0 || !_shtlCmdSetAutoRun(buf, n)) {
+            res = -1;
+        }
+
+        goto end;
+    }
+
+    const char* p = NULL;
+    uint32_t pL = 0;
+    _shtlCmdFindPath(autorunContent, autorunLen, &p, &pL);
+
+    if (pL == 0) { // it's not a path, it's a script
+        char* buf = (char*)_shtlArenaAlloc(256);
+        da += 256;
+        int32_t n = snprintf(
+            buf, 256, "%.*s%c" _CMDRC_ON_HOME,
+           _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP
+        );
+
+        if (n > 256 || n < 0 ||
+            !_shtlWriteFile(buf, n, "@echo off\n", 10) ||
+            !_shtlAppendFile(buf, n, autorunContent, autorunLen)) {
+            res = -1;
+        }
+
+        goto end;
+    }
+
+    // it's a path return it for use
+    if (pL > bufCap) {
+        res = -1;
+        goto end;
+    }
+
+    memcpy(outBuf, p, pL);
+    res = (int32_t)pL;
+
+    end:
+    _shtlArenaDealloc(da);
+    return res;
+    #endif
+    return -1;
+}
+
+/* RC file path for a given shell.  Returns the length written to outBuf,
+ * or a negative value on failure. */
 static int32_t _shtlGetRcPath(const ShellKind shell, char* outBuf, uint32_t bufCap) {
     char* path = NULL;
     switch (shell) {
@@ -339,10 +592,11 @@ static int32_t _shtlGetRcPath(const ShellKind shell, char* outBuf, uint32_t bufC
         case ShellKind_Sh:    path = "%.*s%c.profile"; break;
         case ShellKind_Fish:
         #if SHTL_WIN
-            path = "%.*s%c.config\\fish\\config.fish"; break;
+            path = "%.*s%c.config\\fish\\config.fish";
         #else
-            path = "%.*s%c.config/fish/config.fish"; break;
+            path = "%.*s%c.config/fish/config.fish";
         #endif
+            break;
         case ShellKind_Pwsh:
         #if SHTL_WIN
             path = "%.*s%cDocuments\\PowerShell\\Microsoft.PowerShell_profile.ps1";
@@ -350,13 +604,26 @@ static int32_t _shtlGetRcPath(const ShellKind shell, char* outBuf, uint32_t bufC
             path = "%.*s%c.config/powershell/Microsoft.PowerShell_profile.ps1";
         #endif
             break;
-        case ShellKind_Cmd: // CMD has no RC file, handled differently
+
+        #if SHTL_WIN
+        case ShellKind_Cmd: {
+            // CMD uses init.cmd as RC file, registered via Windows AutoRun
+            int32_t r = _shtlMakeCmdRcPath(outBuf, bufCap);
+            if (r != 0) return r;
+
+            path = "%.*s%c" _CMDRC_ON_HOME; break;
+        }
+        #endif
         default:
             return 0;
     }
 
-    return snprintf(outBuf, bufCap, path, _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP);
+    int32_t r = snprintf(outBuf, bufCap, path, _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP);
+    if (r > (int32_t)bufCap) return -1;
+    return r;
 }
+
+#undef _CMDRC_ON_HOME
 
 /* The one-liner that gets written into an RC file (eval / source / Invoke-Expression). */
 static const char* _shtlGetSetupLine(const ShellKind shell) {
@@ -366,7 +633,7 @@ static const char* _shtlGetSetupLine(const ShellKind shell) {
         case ShellKind_Sh:    return SHTL_SETUP_SH;
         case ShellKind_Fish:  return SHTL_SETUP_FISH;
         case ShellKind_Pwsh:  return SHTL_SETUP_PWSH;
-        case ShellKind_Cmd:   // CMD has no RC, neither an eval command...
+        case ShellKind_Cmd:   return SHTL_SETUP_CMD;
         default:              return NULL;
     }
 }
@@ -411,43 +678,28 @@ static int32_t _shtlAppendSetup(const char* path, const ShellKind shell, const c
     const char* cmt  = _shtlComment(shell);
     if (!line) return -1;
 
-    size_t prev = dataLen;
-    int32_t needNewLine = (prev > 0 && data[prev - 1] != '\n');
+    // Ensure the file ends with a newline before appending the block.
+    if (dataLen > 0 && data[dataLen - 1] != '\n') {
+        if (!_shtlAppendFile(path, (uint32_t)strlen(path), "\n", 1)) return -1;
+    }
 
     char block[1024];
-    int32_t idx = 0; // block index
-
-    if (needNewLine) block[idx++] = '\n';
-    idx += snprintf(block + idx, (size_t)(sizeof(block) - (size_t)idx),
+    int32_t idx = snprintf(block, sizeof(block),
         "%s %s" SHTL_MARKER "\n",
         line, cmt
     );
 
-    size_t total = prev + (size_t)idx;
-    char* combined = malloc(total + 1);
-    if (!combined) return -1;
-
-    size_t idx2 = 0; // combined index
-    if (data && prev > 0) {
-        memcpy(combined, data, prev);
-        idx2 = prev;
-    }
-    memcpy(combined + idx2, block, (size_t)idx);
-    idx2 += (size_t)idx;
-    combined[idx2] = '\0';
-
-    int32_t rc = _shtlWriteFile(path, strlen(path), combined, idx2);
-    free(combined);
-    return rc;
+    if (!_shtlAppendFile(path, (uint32_t)strlen(path), block, (size_t)idx)) return -1;
+    return 0;
 }
 
 /*
  * Remove every line whose tail matches SHTL_LINE_END_MARKER.
  * Returns the number of lines removed, or -1 if the file can't be read.
  */
-static int32_t _shtlStripMarkedLines(const char* path) {
-    size_t len;
-    char* data = _shtlReadFile(path, &len);
+static int32_t _shtlStripMarkedLines(const char* path, const uint32_t pathLen) {
+    char* data = NULL;
+    size_t len = _shtlReadFile(path, pathLen, &data);
     if (!data) return -1;
 
     char* out = malloc(len + 1);
@@ -482,212 +734,12 @@ static int32_t _shtlStripMarkedLines(const char* path) {
     }
 
     out[idx] = '\0';
-    int32_t rc = _shtlWriteFile(path, strlen(path), out, idx);
+    int32_t rc = _shtlWriteFile(path, pathLen, out, idx);
 
     free(data);
     free(out);
     return rc < 0 ? -1 : (int32_t)removed;
 }
-
-/* ================================================================== *
- *  CMD Integration (Windows only)                                    *
- *                                                                    *
- *  CMD has no RC file.  Instead, p:shtl:cmd creates two files next   *
- *  to the running executable and registers a doskey macro in the     *
- *  Windows registry (HKCU AutoRun):                                  *
- *                                                                    *
- *    <exe-dir>/SHTL_NAME-wrapper.cmd  Protocol wrapper (batch file)  *
- *    <exe-dir>/SHTL_NAME-macro.cmd    doskey alias -> wrapper        *
- *                                                                    *
- *  The macro file is registered via:                                 *
- *    reg add "HKCU\Software\Microsoft\Command Processor"             *
- *          /v AutoRun /t REG_EXPAND_SZ /d "<macro-path>" /f          *
- * ================================================================== */
-
-#if SHTL_WIN
-
-/*
- * Set the CMD AutoRun registry value for the current user.
- * Returns true on success, false on failure.
- */
-static bool _shtlCmdSetAutoRun(const char* macroPath) {
-    HKEY key;
-    if (RegOpenKeyExA(HKEY_CURRENT_USER,
-            "Software\\Microsoft\\Command Processor",
-            0, KEY_SET_VALUE, &key) != ERROR_SUCCESS)
-        return false;
-
-    DWORD len = (DWORD)(strlen(macroPath) + 1);
-    LONG rc = RegSetValueExA(key, "AutoRun", 0, REG_EXPAND_SZ,
-                             (const BYTE*)macroPath, len);
-    RegCloseKey(key);
-    return rc == ERROR_SUCCESS;
-}
-
-/*
- * Clear the CMD AutoRun registry value, but only if it currently
- * points to `expectedPath`.  This prevents clobbering a value
- * that was set by another tool.
- * Returns true on success, false if the value doesn't match or
- * can't be read.
- */
-static bool _shtlCmdClearAutoRun(const char* expectedPath) {
-    HKEY key;
-    if (RegOpenKeyExA(HKEY_CURRENT_USER,
-            "Software\\Microsoft\\Command Processor",
-            0, KEY_QUERY_VALUE | KEY_SET_VALUE, &key) != ERROR_SUCCESS)
-        return false;
-
-    char* existing = (char*)_shtlArena.mem + _shtlArena.usd;
-    DWORD sz = _shtlArenaSpace();
-    DWORD type = 0;
-    if (RegQueryValueExA(key, "AutoRun", NULL, &type,
-                         (BYTE*)existing, &sz) != ERROR_SUCCESS) {
-        RegCloseKey(key);
-        return false;
-    }
-
-    if (strcmp(existing, expectedPath) != 0) {
-        RegCloseKey(key);
-        return false; // not ours, leave it alone
-    }
-
-    LONG rc = RegDeleteValueA(key, "AutoRun");
-    RegCloseKey(key);
-    return rc == ERROR_SUCCESS;
-}
-
-/* Write wrapper.cmd + macro.cmd and register in HKCU AutoRun. */
-static bool _shtlCmdSetup(void) {
-    const uint32_t arenaSave = _shtlArena.usd;
-
-    char* wrapper = (char*)_shtlArena.mem + _shtlArena.usd;
-    const int32_t wrapperLen = snprintf(
-        wrapper, _shtlArenaSpace(),
-        "%.*s%c" SHTL_NAME "-wrapper.cmd",
-        _shtlSelf.dirL, _shtlSelf.dir, SHTL_SEP
-    );
-
-    char* macro = (char*)_shtlArena.mem + _shtlArena.usd + wrapperLen + 1;
-    const int32_t macroLen = snprintf(
-        macro, _shtlArenaSpace() - wrapperLen,
-        "%.*s%c" SHTL_NAME "-macro.cmd",
-        _shtlSelf.dirL, _shtlSelf.dir, SHTL_SEP
-    );
-
-    if (wrapperLen <= 0 || macroLen <= 0) {
-        fputs(SHTL_NAME ": failed to build script paths", stderr);
-        return false;
-    }
-
-    wrapper[wrapperLen] = '\0';
-    macro[macroLen] = '\0';
-    _shtlArena.usd += wrapperLen + macroLen + 2;
-
-    // 1. Write the protocol wrapper (g_startScriptCmd).
-    if (!_shtlWriteFile(wrapper, wrapperLen,
-        g_startScriptCmd,
-        (uint32_t)strlen(g_startScriptCmd)
-    )) {
-        fprintf(stderr, SHTL_NAME ": failed to write %s\n", wrapper);
-        _shtlArena.usd = arenaSave;
-        return false;
-    }
-
-    // 2. Write the doskey macro file.
-    //    Uses absolute path to the wrapper so the alias works
-    //    regardless of the user's current directory.
-    {
-        int32_t setupLen = (int32_t)sizeof(SHTL_SETUP_CMD) - 1 + wrapperLen;
-        char* content = (char*)_shtlArenaWant(setupLen);
-        if (!content) {
-            fputs(SHTL_NAME ": failed to allocate memory for macro content", stderr);
-            _shtlArena.usd = arenaSave;
-            return false;
-        }
-
-        setupLen = snprintf(content, setupLen, SHTL_SETUP_CMD, wrapperLen, wrapper);
-        _shtlArena.usd += setupLen + 1; // + 1 null
-
-        if (setupLen < 0 || !_shtlWriteFile(macro, macroLen, content, setupLen)) {
-            fprintf(stderr, SHTL_NAME ": failed to write %s\n", macro);
-            _shtlArena.usd = arenaSave;
-            return false;
-        }
-    }
-
-    /* 3. Register the macro file in CMD AutoRun. */
-    if (!_shtlCmdSetAutoRun(macro)) {
-        fprintf(stderr,
-            SHTL_NAME ": files written but failed to register AutoRun\n"
-            SHTL_NAME ": run this manually:\n"
-            "  reg add \"HKCU\\Software\\Microsoft\\Command Processor\""
-            " /v AutoRun /t REG_EXPAND_SZ /d \"%s\" /f\n",
-            macro);
-        _shtlArena.usd = arenaSave;
-        return false;
-    }
-
-    fprintf(stdout,
-        SHTL_NAME ": CMD integration installed:\n"
-        "  wrapper : %s\n"
-        "  macro   : %s\n"
-        "  autorun : HKCU\\Software\\Microsoft\\Command Processor\\AutoRun\n",
-        wrapper, macro
-    );
-
-    _shtlArena.usd = arenaSave;
-    return true;
-}
-
-/* Remove wrapper.cmd + macro.cmd and clear HKCU AutoRun. */
-static bool _shtlCmdTakedown(void) {
-    const uint32_t arenaSave = _shtlArena.usd;
-
-    char* wrapper = (char*)_shtlArena.mem + _shtlArena.usd;
-    const int32_t wrapperLen = snprintf(
-        wrapper, _shtlArenaSpace(),
-        "%.*s%c" SHTL_NAME "-wrapper.cmd",
-        _shtlSelf.dirL, _shtlSelf.dir, SHTL_SEP
-    );
-
-    char* macro = (char*)_shtlArena.mem + _shtlArena.usd + wrapperLen + 1;
-    const int32_t macroLen = snprintf(
-        macro, _shtlArenaSpace() - wrapperLen,
-        "%.*s%c" SHTL_NAME "-macro.cmd",
-        _shtlSelf.dirL, _shtlSelf.dir, SHTL_SEP
-    );
-
-    if (wrapperLen <= 0 || macroLen <= 0) {
-        fputs(SHTL_NAME ": failed to build script paths", stderr);
-        return false;
-    }
-
-    wrapper[wrapperLen] = '\0';
-    macro[macroLen] = '\0';
-    _shtlArena.usd += wrapperLen + macroLen + 2;
-
-    /* Remove the AutoRun entry (only if it points to our macro). */
-    _shtlCmdClearAutoRun(macro);
-
-    bool removed = false;
-    if (remove(wrapper) == 0) {
-        fprintf(stdout, SHTL_NAME ": removed %s\n", wrapper);
-        removed = true;
-    }
-    if (remove(macro) == 0) {
-        fprintf(stdout, SHTL_NAME ": removed %s\n", macro);
-        removed = true;
-    }
-    if (removed == false) {
-        fputs(SHTL_NAME ": CMD files not found (already clean)", stdout);
-    }
-
-    _shtlArena.usd = arenaSave;
-    return true;
-}
-
-#endif /* SHTL_WIN */
 
 /* ================================================================== *
  *  Public API                                                        *
@@ -859,56 +911,44 @@ uint32_t shtlInitScript(ShellKind shell, char *outBuf, uint32_t bufSize) {
 }
 
 ShtlErr shtlPlug(ShellKind shell) {
-    if (shell == ShellKind_Cmd) {
-        #if SHTL_WIN
-            return _shtlCmdSetup();
-        #else
-            fputs(SHTL_NAME ": unsupported shell 'cmd' for current platform\n", stderr);
-            return ShtlErr_UnsupportedShellForOs;
-        #endif
-    }
+    ShtlErr ret = ShtlErr_Success;
 
-    char* rc = (char*)_shtlArena.mem + _shtlArena.usd;
-    const int32_t rcLen = _shtlGetRcPath(shell, rc, _shtlArenaSpace());
+    size_t dataLen = 0;
+    char* data = NULL;
+    char* rc = (char*)_shtlArenaAlloc(512);
+    const int32_t rcLen = _shtlGetRcPath(shell, rc, 512);
 
-    if (rcLen == 0) {
+    if (rcLen <= 0) {
         fprintf(stderr, SHTL_NAME ": unsupported shell '%s' for plug\n", ShellKind_names[shell]);
-        return ShtlErr_UnsupportedShell;
+        ret = ShtlErr_UnsupportedShell;
+        goto end;
     }
 
-    _shtlArena.usd += rcLen + 1;
-
-    size_t dataLen;
-    const char* data = _shtlReadFile(rc, &dataLen);
+    dataLen = _shtlReadFile(rc, rcLen, &data);
+    if (dataLen == 0) goto end;
 
     if (_shtlHasSetup(data)) {
-        free((void*)data);
         fprintf(stdout, SHTL_NAME ": already set up in %s\n", rc);
-        return ShtlErr_AlreadyOk;
+        ret = ShtlErr_AlreadyOk;
+        goto end;
     }
 
     if (_shtlAppendSetup(rc, shell, data, dataLen) < 0) {
-        free((void*)data);
         fprintf(stderr, SHTL_NAME ": failed to write %s\n", rc);
-        return ShtlErr_FailedToSetup;
+        ret = ShtlErr_FailedToSetup;
+        goto end;
     }
 
-    free((void*)data);
     fprintf(stdout, SHTL_NAME ": set up in %s\n", rc);
-    return ShtlErr_Success;
+
+    end:
+    if (data) free(data);
+    _shtlArenaDealloc(1024);
+    return ret;
 }
 
 ShtlErr shtlUnplug(ShellKind shell) {
-    if (shell == ShellKind_Cmd) {
-        #if SHTL_WIN
-            return _shtlCmdTakedown();
-        #else
-            fputs(SHTL_NAME ": unsupported shell 'cmd' for current platform\n", stderr);
-            return ShtlErr_UnsupportedShellForOs;
-        #endif
-    }
-
-    char* rc = (char*)_shtlArena.mem + _shtlArena.usd;
+    char* rc = (char*)_shtlArenaPointer();
     const int32_t rcLen = _shtlGetRcPath(shell, rc, _shtlArenaSpace());
 
     if (rcLen == 0) {
@@ -917,7 +957,7 @@ ShtlErr shtlUnplug(ShellKind shell) {
     }
 
     _shtlArena.usd += rcLen + 1;
-    const int32_t n = _shtlStripMarkedLines(rc);
+    const int32_t n = _shtlStripMarkedLines(rc, rcLen);
 
     if (n < 0) {
         fprintf(stdout, SHTL_NAME ": %s not found (already clean)\n", rc);

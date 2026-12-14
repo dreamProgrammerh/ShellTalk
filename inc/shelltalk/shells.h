@@ -71,21 +71,15 @@ extern const char* g_startScriptCmd;
 #define SHTL_SETUP_ZSH    "eval \"$(" SHTL_NAME " " SHTL_FLAG_START "zsh)\""
 #define SHTL_SETUP_FISH   SHTL_NAME " " SHTL_FLAG_START "fish | source"
 #define SHTL_SETUP_PWSH   "Invoke-Expression ((" SHTL_NAME " " SHTL_FLAG_START "pwsh) -join \"`n\")"
-/* CMD has no RC file
- *  p:shtl:cmd adds <%SHTL_NAME%>-wrapper.cmd next to the executable
- *  with doskey alias registered in AutoRun of current user
- */
-#define SHTL_SETUP_CMD    "@echo off\ndoskey " SHTL_NAME "=call \"%.*s\" $*\n"
-/* Include this in `<%SHTL_NAME%>_macro.cmd` file
- *  next to wrapper and executable files, also you need to add it to registry like this:
+/* CMD uses init.cmd as RC file, registered via Windows AutoRun.
+ * The AutoRun value (HKCU\Software\Microsoft\Command Processor\AutoRun)
+ * is set to `call "<home>\init.cmd"` so every CMD session sources it.
+ * Inline scripts from AutoRun are written to init.cmd prefixed with `@echo off`.
  *
- * ```cmd
- * reg add "HKCU\Software\Microsoft\Command Processor" /v AutoRun /t REG_EXPAND_SZ /d "C:\path\to\shtl\bin\shtl-macro.cmd" /f
- * ```
- *
- * Note:
- * > Use HKCU for current user only, or HKLM for all users (requires admin)
- * > The /d value must be the full absolute path to your macro file.
+ *   reg add "HKCU\Software\Microsoft\Command Processor" \
+ *      /v AutoRun /t REG_EXPAND_SZ /d 'call "<home>\init.cmd"' /f
  */
+#define SHTL_SETUP_CMD    "for /f \"delims=\" %%r in ('echo %TEMP%\\.shtl_%RANDOM%.cmd') @do" \
+                          "@(" SHTL_NAME " " SHTL_FLAG_START "cmd > \"%%r\" && call \"%%r\" & del \"%%r\" 2>nul)"
 /*%RM%*/
 /*%RM%*/#endif /* SHELLTALK_SHELLS_H */

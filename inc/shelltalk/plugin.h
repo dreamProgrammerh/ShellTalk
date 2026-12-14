@@ -169,9 +169,9 @@ uint32_t shtlInitScript(ShellKind shell, char* outBuf, uint32_t bufSize);
  *   Idempotent: if the marker is already present, does nothing.
  *
  * For cmd (Windows only):
- *   Creates <name>-wrapper.cmd and <name>-macro.cmd next to the
- *   executable, then registers the macro file in
- *   HKCU\Software\Microsoft\Command Processor\AutoRun.
+ *   Registers `call "<home>\init.cmd"` in the Windows AutoRun value
+ *   so every CMD session sources the RC file, then appends the setup
+ *   block to <home>/init.cmd.
  *
  * Parameters:
  *   shell - target shell
@@ -199,8 +199,7 @@ ShtlErr shtlPlug(ShellKind shell);
  *   affecting other content.
  *
  * For cmd (Windows only):
- *   Deletes <name>-wrapper.cmd and <name>-macro.cmd, and clears
- *   the HKCU AutoRun entry (only if it points to our macro file).
+ *   Strips marked lines from <home>/init.cmd.
  *
  * Parameters:
  *   shell - target shell
