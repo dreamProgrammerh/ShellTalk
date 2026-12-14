@@ -83,6 +83,60 @@ const char* ShtlErr_names[ShellKind_COUNT] = {
 };
 
 /* ================================================================== *
+ *  Logging                                                           *
+ * ================================================================== */
+
+static struct {
+    bool error;
+    bool info;
+    bool verbose;
+    bool log;
+} _shtlLogSettings = {
+    .error = true,
+    .info  = true,
+    .verbose = false,
+    .log   = true,
+};
+
+static void _shtlVLog(FILE* stream, const char* fmt, va_list args) {
+    fprintf(stream, SHTL_NAME ": ");
+    vfprintf(stream, fmt, args);
+    fputc('\n', stream);
+}
+
+static void _shtlError(const char* fmt, ...) {
+    if (!_shtlLogSettings.error) return;
+    va_list args;
+    va_start(args, fmt);
+    _shtlVLog(stderr, fmt, args);
+    va_end(args);
+}
+
+static void _shtlInfo(const char* fmt, ...) {
+    if (!_shtlLogSettings.info) return;
+    va_list args;
+    va_start(args, fmt);
+    _shtlVLog(stdout, fmt, args);
+    va_end(args);
+}
+
+static void _shtlVerbose(const char* fmt, ...) {
+    if (!_shtlLogSettings.verbose) return;
+    va_list args;
+    va_start(args, fmt);
+    _shtlVLog(stdout, fmt, args);
+    va_end(args);
+}
+
+static void _shtlLog(const char* fmt, ...) {
+    if (!_shtlLogSettings.log) return;
+    va_list args;
+    va_start(args, fmt);
+    _shtlVLog(stdout, fmt, args);
+    va_end(args);
+}
+
+/* ================================================================== *
  *  Internal State                                                    *
  * ================================================================== */
 
@@ -179,16 +233,20 @@ static int _shtlResolveHome(void) {
         if (!drive || !path) goto failed;
 
         _shtlSelf.home = (char*)_shtlArenaPointer();
-        _shtlArena.usd += snprintf((char*)_shtlSelf.home, _shtlArenaSpace(), "%s%s", drive, path) + 1;
+        if (!_shtlArenaAlloc(snprintf(
+            (char*)_shtlSelf.home, _shtlArenaSpace(), "%s%s", drive, path) + 1))
+            goto failed;
     #else
         if (!_shtlSelf.home) goto failed;
     #endif
 
     success:
+    _shtlVerbose("home resolved to %s", _shtlSelf.home);
     _shtlSelf.homeL = strlen(_shtlSelf.home);
     return 0;
 
     failed:
+    _shtlError("failed to resolve home directory");
     return 1;
 }
 
@@ -199,14 +257,20 @@ static int _shtlResolveSelfPath(void) {
 
     #if SHTL_WIN
         DWORD n = GetModuleFileNameA(NULL, (char*)_shtlSelf.file, (DWORD)(_shtlArenaSpace()));
-        if (n == 0 || n >= (DWORD)(_shtlArenaSpace())) return 1;
+        if (n == 0 || n >= (DWORD)(_shtlArenaSpace())) {
+            _shtlError("failed to resolve executable path via GetModuleFileNameA");
+            return 1;
+        }
         ((char*)_shtlSelf.file)[n] = '\0';
-        _shtlArena.usd += n+1;
+        _shtlArenaAlloc(n+1);
     #else
         ssize_t n = readlink("/proc/self/exe", _shtlSelf.file, (size_t)(_shtlArenaSpace()));
-        if (n <= 0) return 1;
+        if (n <= 0) {
+            _shtlError("failed to resolve executable path via readlink");
+            return 1;
+        }
         _shtlSelf.file[n] = '\0';
-        arena.usd += n+1;
+        _shtlArenaAlloc(n+1);
     #endif
 
     if (n == 0) return 1;
@@ -234,7 +298,7 @@ static int _shtlResolveSelfPath(void) {
  * touches the arena (plug, unplug, arg handling).                    */
 static void _shtlDestroy(void) {
     _shtlArenaDestroy();
-    _shtlSelf.file= NULL;
+    _shtlSelf.file = NULL;
     _shtlSelf.dir = NULL;
     _shtlSelf.home = NULL;
     _shtlSelf.fileL = 0;
@@ -263,11 +327,15 @@ static int _shtlInit(void) {
 
 /* Single-directory create.  Ignores EEXIST. */
 static void _shtlMkdir(const char* path) {
+    int rc;
     #if SHTL_WIN
-        _mkdir(path);
+        rc = _mkdir(path);
     #else
-        mkdir(path, 0755);
+        rc = mkdir(path, 0755);
     #endif
+    if (rc != 0) {
+        _shtlVerbose("mkdir failed for %s (may already exist)", path);
+    }
 }
 
 /* ================================================================== *
@@ -275,37 +343,46 @@ static void _shtlMkdir(const char* path) {
  * ================================================================== */
 
 /*
+ * Ensure all parent directories of `path` exist, creating them as needed.
+ * Returns true on success, false on failure.
+ */
+static bool _shtlEnsureParentDirs(const char* path, const uint32_t pathLen) {
+    char* tmp = (char*)_shtlArenaWant(pathLen+1);
+    if (!tmp) return false;
+    uint32_t n = pathLen;
+
+    for (uint32_t i = 0; i < n; i++)
+        tmp[i] = path[i];
+    tmp[n] = '\0';
+
+    // Find the last path separator
+    while (n > 0 && !SHTL_IS_SEP(tmp[n])) n--;
+    if (n == 0) return true;
+    tmp[n] = '\0';
+
+    for (char* p = tmp + 1; *p; p++) {
+        if (SHTL_IS_SEP(*p)) {
+            *p = '\0';
+            _shtlMkdir(tmp);
+            *p = SHTL_SEP;
+        }
+    }
+    _shtlMkdir(tmp);
+    return true;
+}
+
+/*
  * Write `data` to `path`, creating parent directories as needed.
  * Returns true on success, false on failure.
  */
 static bool _shtlWriteFile(const char* path, const uint32_t pathLen, const char* data, size_t len) {
-    {   // Ensure Parents exists
-        char* tmp = (char*)_shtlArenaWant(pathLen+1);
-        if (!tmp) return false;
-        uint32_t n = pathLen;
-
-        for (uint32_t i = 0; i < n; i++)
-            tmp[i] = path[i];
-        tmp[n] = '\0';
-
-        // Find the last path separator
-        while (n > 0 && !SHTL_IS_SEP(tmp[n])) n--;
-        if (n == 0) goto parentsEnd;
-        tmp[n] = '\0';
-
-        for (char* p = tmp + 1; *p; p++) {
-            if (SHTL_IS_SEP(*p)) {
-                *p = '\0';
-                _shtlMkdir(tmp);
-                *p = SHTL_SEP;
-            }
-        }
-        _shtlMkdir(tmp);
-    }
-    parentsEnd: ;
+    if (!_shtlEnsureParentDirs(path, pathLen)) return false;
 
     FILE* f = fopen(path, "wb");
-    if (!f) return false;
+    if (!f) {
+        _shtlError("failed to open file for write: %s", path);
+        return false;
+    }
     size_t w = fwrite(data, 1, len, f);
     fclose(f);
     return w == len;
@@ -316,33 +393,13 @@ static bool _shtlWriteFile(const char* path, const uint32_t pathLen, const char*
  * Returns true on success, false on failure.
  */
 static bool _shtlAppendFile(const char* path, const uint32_t pathLen, const char* data, size_t len) {
-    {   // Ensure Parents exists
-        char* tmp = (char*)_shtlArenaWant(pathLen+1);
-        if (!tmp) return false;
-        uint32_t n = pathLen;
-
-        for (uint32_t i = 0; i < n; i++)
-            tmp[i] = path[i];
-        tmp[n] = '\0';
-
-        // Find the last path separator
-        while (n > 0 && !SHTL_IS_SEP(tmp[n])) n--;
-        if (n == 0) goto parentsEnd;
-        tmp[n] = '\0';
-
-        for (char* p = tmp + 1; *p; p++) {
-            if (SHTL_IS_SEP(*p)) {
-                *p = '\0';
-                _shtlMkdir(tmp);
-                *p = SHTL_SEP;
-            }
-        }
-        _shtlMkdir(tmp);
-    }
-    parentsEnd: ;
+    if (!_shtlEnsureParentDirs(path, pathLen)) return false;
 
     FILE* f = fopen(path, "ab");
-    if (!f) return false;
+    if (!f) {
+        _shtlError("failed to open file for append: %s", path);
+        return false;
+    }
     size_t w = fwrite(data, 1, len, f);
     fclose(f);
     return w == len;
@@ -351,6 +408,9 @@ static bool _shtlAppendFile(const char* path, const uint32_t pathLen, const char
 /*
  * Read an entire file into an allocated, NUL-terminated buffer.
  * Sets *outLen when non-NULL.  Returns 0 on any failure.
+ *
+ * Uses malloc/free instead of the arena: file sizes are not bounded
+ * and could easily exhaust the small bump allocator.
  */
 static size_t _shtlReadFile(const char* path, const uint32_t pathLen, char** out) {
     (void) pathLen;
@@ -400,8 +460,14 @@ static uint32_t _shtlCmdGetAutoRun(char* out, uint32_t outMax) {
                       "AutoRun", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
                       NULL, out, &size);
 
-    if (st != ERROR_SUCCESS) return 0;
-    if (size > outMax) return 0;
+    if (st != ERROR_SUCCESS) {
+        _shtlVerbose("CMD AutoRun registry value not found (code %ld)", (long)st);
+        return 0;
+    }
+    if (size > outMax) {
+        _shtlError("CMD AutoRun value too large (%lu bytes > %u)", (unsigned long)size, outMax);
+        return 0;
+    }
 
     return (uint32_t)size;
 }
@@ -423,7 +489,7 @@ static bool _shtlCmdSetAutoRun(const char* content, uint32_t contentL) {
                 0, NULL, REG_OPTION_NON_VOLATILE,
                 KEY_SET_VALUE, NULL, &key, &disp);
     } else if (rc != ERROR_SUCCESS) {
-        // ACCESS_DENIED etc. key exists but blocked; log rc and bail
+        _shtlError("failed to open CMD AutoRun registry key (code %ld)", (long)rc);
         return false;
     }
 
@@ -433,7 +499,11 @@ static bool _shtlCmdSetAutoRun(const char* content, uint32_t contentL) {
     LONG setRc = RegSetValueExA(key, "AutoRun", 0, REG_EXPAND_SZ,
                                 (const BYTE*)content, (DWORD)contentL + 1);
     RegCloseKey(key);
-    return setRc == ERROR_SUCCESS;
+    if (setRc != ERROR_SUCCESS) {
+        _shtlError("failed to set CMD AutoRun registry value (code %ld)", (long)setRc);
+        return false;
+    }
+    return true;
 }
 
 /* Helper: case-insensitive extension comparison (ASCII paths) */
@@ -503,7 +573,7 @@ static uint32_t _shtlCmdFindPath(const char* content, uint32_t contentLen,
 
     // Must actually exist on disk
     DWORD attr = GetFileAttributesA(pathBuf);
-    if (attr == INVALID_FILE_ATTRIBUTES) return 0; // [citation:3]
+    if (attr == INVALID_FILE_ATTRIBUTES) return 0;
     if (attr & FILE_ATTRIBUTE_DIRECTORY) return 0; // directory, not a script
 
     // At this point it's a genuine path. Optionally: ensure nothing meaningful follows.
@@ -533,10 +603,11 @@ static const char* _shtlComment(const ShellKind shell) {
 #define _CMDRC_ON_HOME "init.cmd"
 
 /* Build CMD RC file path and ensure AutoRun registry is set.
- * Returns length written to outBuf, or -1 on failure. */
+ * Writes the resolved path to outBuf on success.  Returns length
+ * written (>0), or -1 on failure. */
 static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
     #if SHTL_WIN
-    int32_t res = 0;
+    int32_t res = -1;
     uint32_t da = 0;
     char* autorunContent = (char*)_shtlArenaAlloc(1024);
     uint32_t autorunLen = _shtlCmdGetAutoRun(autorunContent, 1024);
@@ -550,10 +621,25 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
             _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP
         );
 
-        if (n > 256 || n < 0 || !_shtlCmdSetAutoRun(buf, n)) {
-            res = -1;
+        if (n > 256 || n < 0) {
+            _shtlError("failed to build CMD AutoRun command string");
+            goto end;
+        }
+        if (!_shtlCmdSetAutoRun(buf, n)) {
+            goto end;
         }
 
+        int32_t pathLen = snprintf(
+            outBuf, bufCap, "%.*s%c" _CMDRC_ON_HOME,
+            _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP
+        );
+
+        if (pathLen < 0 || (uint32_t)pathLen >= bufCap) {
+            _shtlError("CMD RC output buffer too small (%u bytes)", bufCap);
+            goto end;
+        }
+
+        res = pathLen;
         goto end;
     }
 
@@ -569,22 +655,37 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
            _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP
         );
 
-        if (n > 256 || n < 0 ||
-            !_shtlWriteFile(buf, n, "@echo off\n", 10) ||
+        if (n > 256 || n < 0) {
+            _shtlError("failed to build CMD init.cmd path");
+            goto end;
+        }
+        if (!_shtlWriteFile(buf, n, "@echo off\n", 10) ||
             !_shtlAppendFile(buf, n, autorunContent, autorunLen)) {
-            res = -1;
+            goto end;
         }
 
+        int32_t pathLen = snprintf(
+            outBuf, bufCap, "%.*s%c" _CMDRC_ON_HOME,
+            _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP
+        );
+
+        if (pathLen < 0 || (uint32_t)pathLen >= bufCap) {
+            _shtlError("CMD RC output buffer too small (%u bytes)", bufCap);
+            goto end;
+        }
+
+        res = pathLen;
         goto end;
     }
 
-    // it's a path return it for use
-    if (pL > bufCap) {
-        res = -1;
+    // it's a path — return it for use
+    if (pL >= bufCap) {
+        _shtlError("CMD AutoRun path too long (%u bytes > %u)", pL, bufCap);
         goto end;
     }
 
     memcpy(outBuf, p, pL);
+    outBuf[pL] = '\0';
     res = (int32_t)pL;
 
     end:
@@ -618,20 +719,16 @@ static int32_t _shtlGetRcPath(const ShellKind shell, char* outBuf, uint32_t bufC
             break;
 
         #if SHTL_WIN
-        case ShellKind_Cmd: {
+        case ShellKind_Cmd:
             // CMD uses init.cmd as RC file, registered via Windows AutoRun
-            int32_t r = _shtlMakeCmdRcPath(outBuf, bufCap);
-            if (r != 0) return r;
-
-            path = "%.*s%c" _CMDRC_ON_HOME; break;
-        }
+            return _shtlMakeCmdRcPath(outBuf, bufCap);
         #endif
         default:
             return 0;
     }
 
     int32_t r = snprintf(outBuf, bufCap, path, _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP);
-    if (r > (int32_t)bufCap) return -1;
+    if (r >= (int32_t)bufCap) return -1;
     return r;
 }
 
@@ -701,6 +798,8 @@ static int32_t _shtlAppendSetup(const char* path, const ShellKind shell, const c
         line, cmt
     );
 
+    if (idx > 1024) return -1;
+
     if (!_shtlAppendFile(path, (uint32_t)strlen(path), block, (size_t)idx)) return -1;
     return 0;
 }
@@ -708,6 +807,9 @@ static int32_t _shtlAppendSetup(const char* path, const ShellKind shell, const c
 /*
  * Remove every line whose tail matches SHTL_LINE_END_MARKER.
  * Returns the number of lines removed, or -1 if the file can't be read.
+ *
+ * Uses malloc/free instead of the arena: file sizes are not bounded
+ * and could easily exhaust the small bump allocator.
  */
 static int32_t _shtlStripMarkedLines(const char* path, const uint32_t pathLen) {
     char* data = NULL;
@@ -775,7 +877,7 @@ ShellKind shtlShellFrom(ShString name) {
 int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
     if (_shtStart()) {
         *ret = 1;
-        fputs("failed to initialize shelltalk protocol", stderr);
+        _shtlError("failed to initialize shelltalk protocol");
         return 1;
     }
     *ret = 0;
@@ -800,7 +902,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
     if (keyL == flagL) { // value at next arg
         if (argCount <= 2) {
             *ret = 2;
-            fprintf(stderr, "missing argument after %s\n", flag);
+            _shtlError("missing argument after %s", flag);
             _shtEnd();
             return 1;
         }
@@ -816,7 +918,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
 
     if (_shtlInit()) {
         *ret = 1;
-        fputs("failed to initialize and resolve global variables", stderr);
+        _shtlError("failed to initialize and resolve global variables");
         _shtEnd();
         return 1;
     }
@@ -824,7 +926,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
     if (strcmp(flag, SHTL_FLAG_START) == 0) {
         char* buf = malloc(_SHTL_INIT_MEMORY);
         if (!buf) {
-            fputs("failed to allocate memory for init template!", stderr);
+            _shtlError("failed to allocate memory for init template!");
             *ret = 1;
             goto finish;
         }
@@ -832,7 +934,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
         const uint32_t n = shtlInitScript(shell, buf, _SHTL_INIT_MEMORY - 1);
         if (n == 0) {
             free(buf);
-            fprintf(stderr, "failed to get start script for shell (%s)\n", ShellKind_names[shell]);
+            _shtlError("failed to get start script for shell (%s)", ShellKind_names[shell]);
             *ret = 1;
             goto finish;
         }
@@ -852,10 +954,10 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
             case ShtlErr_FailedToSetup:
             case ShtlErr_UnsupportedShell:
             case ShtlErr_UnsupportedShellForOs:
-                fprintf(stderr, "failed to plug shelltalk (%s)\n", ShtlErr_names[e]);
+                _shtlError("failed to plug shelltalk (%s)", ShtlErr_names[e]);
                 break;
 
-            default: while (1); // unreachable
+            default: ;
         }
 
         *ret = 1;
@@ -871,10 +973,10 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
             case ShtlErr_FailedToSetup:
             case ShtlErr_UnsupportedShell:
             case ShtlErr_UnsupportedShellForOs:
-                fprintf(stderr, "failed to unplug shelltalk (%s)\n", ShtlErr_names[e]);
+                _shtlError("failed to unplug shelltalk (%s)", ShtlErr_names[e]);
                 break;
 
-            default: while (1); // unreachable
+            default: ;
         }
 
         *ret = 1;
@@ -889,7 +991,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
 int shtlExit(int code) {
     code = _shtExit(code);
     if (_shtFlush()) {
-        fputs("failed to flush to stderr", stderr);
+        _shtlError("failed to flush to stderr");
         return 1;
     }
     _shtlDestroy();
@@ -900,7 +1002,7 @@ int shtlExit(int code) {
 void shtlExitNow(void) {
     int code = _shtExit(0);
     if (_shtFlush()) {
-        fputs("failed to flush to stderr", stderr);
+        _shtlError("failed to flush to stderr");
         exit(1);
     }
     _shtlDestroy();
@@ -930,31 +1032,34 @@ ShtlErr shtlPlug(ShellKind shell) {
     const int32_t rcLen = _shtlGetRcPath(shell, rc, 512);
 
     if (rcLen <= 0) {
-        fprintf(stderr, SHTL_NAME ": unsupported shell '%s' for plug\n", ShellKind_names[shell]);
+        _shtlError("unsupported shell '%s' for plug", ShellKind_names[shell]);
         ret = ShtlErr_UnsupportedShell;
         goto end;
     }
 
     dataLen = _shtlReadFile(rc, rcLen, &data);
-    if (dataLen == 0) goto end;
+    if (dataLen == 0) {
+        _shtlError("failed to read RC file: %s", rc);
+        goto end;
+    }
 
     if (_shtlHasSetup(data)) {
-        fprintf(stdout, SHTL_NAME ": already set up in %s\n", rc);
+        _shtlInfo("already set up in %s", rc);
         ret = ShtlErr_AlreadyOk;
         goto end;
     }
 
     if (_shtlAppendSetup(rc, shell, data, dataLen) < 0) {
-        fprintf(stderr, SHTL_NAME ": failed to write %s\n", rc);
+        _shtlError("failed to write %s", rc);
         ret = ShtlErr_FailedToSetup;
         goto end;
     }
 
-    fprintf(stdout, SHTL_NAME ": set up in %s\n", rc);
+    _shtlInfo("set up in %s", rc);
 
     end:
     if (data) free(data);
-    _shtlArenaDealloc(1024);
+    _shtlArenaDealloc(512);
     return ret;
 }
 
@@ -963,21 +1068,21 @@ ShtlErr shtlUnplug(ShellKind shell) {
     const int32_t rcLen = _shtlGetRcPath(shell, rc, _shtlArenaSpace());
 
     if (rcLen == 0) {
-        fprintf(stderr, SHTL_NAME ": unsupported shell '%s'\n", ShellKind_names[shell]);
+        _shtlError("unsupported shell '%s'", ShellKind_names[shell]);
         return ShtlErr_UnsupportedShell;
     }
 
-    _shtlArena.usd += rcLen + 1;
+    _shtlArenaAlloc(rcLen + 1);
     const int32_t n = _shtlStripMarkedLines(rc, rcLen);
 
     if (n < 0) {
-        fprintf(stdout, SHTL_NAME ": %s not found (already clean)\n", rc);
+        _shtlInfo("%s not found (already clean)", rc);
         return ShtlErr_AlreadyOk;
     }
     if (n == 0) {
-        fprintf(stdout, SHTL_NAME ": no marked lines in %s\n", rc);
+        _shtlInfo("no marked lines in %s", rc);
         return ShtlErr_NoOp;
     }
-    fprintf(stdout, SHTL_NAME ": removed %d lines from %s\n", n, rc);
+    _shtlInfo("removed %d lines from %s", n, rc);
     return ShtlErr_Success;
 }
