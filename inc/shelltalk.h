@@ -1170,16 +1170,28 @@ static uint32_t _shtlCmdGetAutoRun(char* out, uint32_t outMax) {
  */
 static bool _shtlCmdSetAutoRun(const char* content, uint32_t contentL) {
     HKEY key;
-    if (RegOpenKeyExA(HKEY_CURRENT_USER,
+    LONG rc = RegOpenKeyExA(HKEY_CURRENT_USER,
             "Software\\Microsoft\\Command Processor",
-            0, KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+            0, KEY_SET_VALUE, &key);
+
+    if (rc == ERROR_FILE_NOT_FOUND) {
+        DWORD disp = 0;
+        rc = RegCreateKeyExA(HKEY_CURRENT_USER,
+                "Software\\Microsoft\\Command Processor",
+                0, NULL, REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE, NULL, &key, &disp);
+    } else if (rc != ERROR_SUCCESS) {
+        // ACCESS_DENIED etc. key exists but blocked; log rc and bail
+        return false;
+    }
+
+    if (rc != ERROR_SUCCESS)
         return false;
 
-    DWORD len = (DWORD)contentL + 1L;
-    LONG rc = RegSetValueExA(key, "AutoRun", 0, REG_EXPAND_SZ,
-                             (const BYTE*)content, len);
+    LONG setRc = RegSetValueExA(key, "AutoRun", 0, REG_EXPAND_SZ,
+                                (const BYTE*)content, (DWORD)contentL + 1);
     RegCloseKey(key);
-    return rc == ERROR_SUCCESS;
+    return setRc == ERROR_SUCCESS;
 }
 
 /* Helper: case-insensitive extension comparison (ASCII paths) */
