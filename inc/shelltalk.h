@@ -1524,6 +1524,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
         fputs("failed to initialize shelltalk protocol", stderr);
         return 1;
     }
+    *ret = 0;
     if (argCount <= 1) return false;
 
     const char* key = argValue[1],* val = key,* flag = NULL;
@@ -1552,14 +1553,12 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
         val = argValue[2];
         valL = strlen(val);
     } else if (keyL > flagL) { // value at same arg
-        val += keyL - flagL + 1;
+        val += flagL;
         valL -= flagL;
         keyL = flagL;
     }
 
     ShellKind shell = shtlShellFrom(SHS(val, valL));
-
-    *ret = 0;
 
     if (_shtlInit()) {
         *ret = 1;
