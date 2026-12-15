@@ -37,6 +37,7 @@ enum {
   ShtlErr_UnsupportedShellForOs,
 };
 
+/* Human-readable names, indexed by ShtlErr. */
 extern const char* ShtlErr_names[];
 
 /* ================================================================== *

@@ -3,6 +3,15 @@
 #include <stdint.h>
 
 /* %%%%%%%%%%%%%%%%%%%%%%%%%%% shstr.h %%%%%%%%%%%%%%%%%%%%%%%%%%%% */
+/*
+ * ShString - a counted string view used throughout ShellTalk.
+ *
+ *   str - pointer to the string data (not NUL-terminated, may be NULL if len is 0)
+ *   len - number of bytes in the string
+ *
+ * SHS(string, length) builds a ShString from a pointer + explicit length.
+ * SHSL(string) builds a ShString from a string literal (excludes the NUL).
+ */
 typedef struct ShString ShString;
 struct ShString {
     const char* const   str;
@@ -149,6 +158,7 @@ enum {
   ShtlErr_UnsupportedShellForOs,
 };
 
+/* Human-readable names, indexed by ShtlErr. */
 extern const char* ShtlErr_names[];
 
 /* ================================================================== *
@@ -371,6 +381,20 @@ int strbApI32(self, int32_t val);
 #define SHTL_COMMENT_CMD "::"
 #define SHTL_COMMENT_CMD_INLINE "&::"
 
+/*
+ * User-overridable config macros (define before including shells.h,
+ * or in config.h). Defaults apply if left undefined.
+ *
+ *   SHTL_NAME        - program name, becomes the shell wrapper function name
+ *   SHTL_UNIQUE      - unique tag, feeds into SHTL_MARKER for RC-file line tagging
+ *   SHTL_FLAG_START  - prefix for the init/flag CLI command
+ *   SHTL_FLAG_END    - suffix marking the end of a flag block
+ *   SHTL_FLAG_PLUG   - prefix for the plug (install) command
+ *   SHTL_FLAG_UNPLUG - prefix for the unplug (remove) command
+ *   SHTL_END_MSG     - message printed when integration is removed (unplug)
+ *   SHTL_ADD_MARKERS - 0/1: whether to tag RC-file lines with SHTL_MARKER
+ *   SHTL_MARKER      - tag appended to RC-file lines (built from SHTL_UNIQUE)
+ */
 #ifndef SHTL_NAME
 #  define SHTL_NAME "shtl"
 #endif
@@ -1436,7 +1460,7 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
         goto end;
     }
 
-    // it's a path — return it for use
+    // it's a path - return it for use
     if (pL >= bufCap) {
         _shtlError("CMD AutoRun path too long (%u bytes > %u)", pL, bufCap);
         goto end;

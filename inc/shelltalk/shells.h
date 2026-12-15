@@ -17,6 +17,20 @@
 #define SHTL_COMMENT_CMD "::"
 #define SHTL_COMMENT_CMD_INLINE "&::"
 
+/*
+ * User-overridable config macros (define before including shells.h,
+ * or in config.h). Defaults apply if left undefined.
+ *
+ *   SHTL_NAME        - program name, becomes the shell wrapper function name
+ *   SHTL_UNIQUE      - unique tag, feeds into SHTL_MARKER for RC-file line tagging
+ *   SHTL_FLAG_START  - prefix for the init/flag CLI command
+ *   SHTL_FLAG_END    - suffix marking the end of a flag block
+ *   SHTL_FLAG_PLUG   - prefix for the plug (install) command
+ *   SHTL_FLAG_UNPLUG - prefix for the unplug (remove) command
+ *   SHTL_END_MSG     - message printed when integration is removed (unplug)
+ *   SHTL_ADD_MARKERS - 0/1: whether to tag RC-file lines with SHTL_MARKER
+ *   SHTL_MARKER      - tag appended to RC-file lines (built from SHTL_UNIQUE)
+ */
 #ifndef SHTL_NAME
 #  define SHTL_NAME "shtl"
 #endif

@@ -678,7 +678,7 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
         goto end;
     }
 
-    // it's a path — return it for use
+    // it's a path - return it for use
     if (pL >= bufCap) {
         _shtlError("CMD AutoRun path too long (%u bytes > %u)", pL, bufCap);
         goto end;
