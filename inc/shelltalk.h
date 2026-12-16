@@ -794,8 +794,6 @@ int _shtExit(int code) {
  *  Platform detection                                                *
  * ================================================================== */
 
-#define _SHTL_INIT_MEMORY 8192/*KB*/
-
 #define SHTL_WIN    0
 #define SHTL_POSIX  0
 
@@ -830,6 +828,12 @@ int _shtExit(int code) {
 #  include <sys/stat.h>
 #  include <unistd.h>
 #endif
+
+/* ================================================================== *
+ *  Macros                                                            *
+ * ================================================================== */
+
+#define _SHTL_INIT_MEMORY 8192/*KB*/
 
 /* ================================================================== *
  *  Protocol Internal API                                             *
@@ -877,7 +881,6 @@ static struct {
     .error = true,
     .info  = true,
     .verbose = false,
-    .log   = true,
 };
 
 static void _shtlVLog(FILE* stream, const char* fmt, va_list args) {
@@ -910,14 +913,6 @@ static void _shtlVerbose(const char* fmt, ...) {
     va_end(args);
 }
 
-static void _shtlLog(const char* fmt, ...) {
-    if (!_shtlLogSettings.log) return;
-    va_list args;
-    va_start(args, fmt);
-    _shtlVLog(stdout, fmt, args);
-    va_end(args);
-}
-
 /* ================================================================== *
  *  Internal State                                                    *
  * ================================================================== */
@@ -931,13 +926,9 @@ static struct {
 
 /* Resolved once at init time. */
 static struct {
-    const char* file;   // absolute path of the running executable
-    const char* dir;    // directory containing the executable
     const char* home;   // user's home directory
-    uint32_t fileL;
-    uint32_t dirL;
     uint32_t homeL;
-} _shtlSelf = { NULL, NULL, NULL, 0, 0, 0 };
+} _shtlPath = { NULL, 0 };
 
 /* ================================================================== *
  *  Arena Allocator                                                   *
@@ -1003,28 +994,29 @@ static uint32_t _shtlArenaSpace(void) {
  *  Platform Initialization / Teardown                                *
  * ================================================================== */
 
-/* Resolve user's home directory into _shtlSelf.home.  Returns 0 on success, 1 on failure. */
+/* Resolve user's home directory into _shtlPath.home.  Returns 0 on success, 1 on failure. */
 static int _shtlResolveHome(void) {
-    _shtlSelf.home = getenv("HOME");
+    _shtlPath.home = getenv("HOME");
     #if SHTL_WIN
-        if (!_shtlSelf.home) _shtlSelf.home = getenv("USERPROFILE");
-        if (_shtlSelf.home) goto success;
+        if (!_shtlPath.home) _shtlPath.home = getenv("USERPROFILE");
+        if (_shtlPath.home) goto success;
 
         const char* drive = getenv("HOMEDRIVE");
         const char* path  = getenv("HOMEPATH");
         if (!drive || !path) goto failed;
 
-        _shtlSelf.home = (char*)_shtlArenaPointer();
+        _shtlPath.home = (char*)_shtlArenaPointer();
         if (!_shtlArenaAlloc(snprintf(
-            (char*)_shtlSelf.home, _shtlArenaSpace(), "%s%s", drive, path) + 1))
+            (char*)_shtlPath.home, _shtlArenaSpace(), "%s%s", drive, path) + 1))
             goto failed;
     #else
-        if (!_shtlSelf.home) goto failed;
+        if (!_shtlPath.home) goto failed;
+        else goto success;
     #endif
 
     success:
-    _shtlVerbose("home resolved to %s", _shtlSelf.home);
-    _shtlSelf.homeL = strlen(_shtlSelf.home);
+    _shtlVerbose("home resolved to %s", _shtlPath.home);
+    _shtlPath.homeL = strlen(_shtlPath.home);
     return 0;
 
     failed:
@@ -1032,72 +1024,18 @@ static int _shtlResolveHome(void) {
     return 1;
 }
 
-/* Resolve running executable's path into _shtlSelf.file and _shtlSelf.dir.
- * Returns 0 on success, 1 on failure. */
-static int _shtlResolveSelfPath(void) {
-     _shtlSelf.file = (char*)_shtlArenaPointer();
-
-    #if SHTL_WIN
-        DWORD n = GetModuleFileNameA(NULL, (char*)_shtlSelf.file, (DWORD)(_shtlArenaSpace()));
-        if (n == 0 || n >= (DWORD)(_shtlArenaSpace())) {
-            _shtlError("failed to resolve executable path via GetModuleFileNameA");
-            return 1;
-        }
-        ((char*)_shtlSelf.file)[n] = '\0';
-        _shtlArenaAlloc(n+1);
-    #else
-        ssize_t n = readlink("/proc/self/exe", _shtlSelf.file, (size_t)(_shtlArenaSpace()));
-        if (n <= 0) {
-            _shtlError("failed to resolve executable path via readlink");
-            return 1;
-        }
-        _shtlSelf.file[n] = '\0';
-        _shtlArenaAlloc(n+1);
-    #endif
-
-    if (n == 0) return 1;
-    _shtlSelf.fileL = n;
-    _shtlSelf.dirL = n;
-
-    while (_shtlSelf.dirL > 0 && !SHTL_IS_SEP(_shtlSelf.file[_shtlSelf.dirL-1])) {
-        --_shtlSelf.dirL;
-    }
-
-    // Remove last separator
-    if (SHTL_IS_SEP(_shtlSelf.file[_shtlSelf.dirL-1])) --_shtlSelf.dirL;
-
-    _shtlSelf.dir = (char*)_shtlArenaAlloc(_shtlSelf.dirL+1);
-
-    for (unsigned int i = 0; i < _shtlSelf.dirL; i++)
-        ((char*)_shtlSelf.dir)[i] = _shtlSelf.file[i];
-
-    ((char*)_shtlSelf.dir)[_shtlSelf.dirL] = '\0';
-
-    return 0;
-}
-
-/* Free all internal state. Called after every public API call that   *
- * touches the arena (plug, unplug, arg handling).                    */
+/* Free all internal state. Called after every public API call that
+ * touches the arena (plug, unplug, arg handling). */
 static void _shtlDestroy(void) {
     _shtlArenaDestroy();
-    _shtlSelf.file = NULL;
-    _shtlSelf.dir = NULL;
-    _shtlSelf.home = NULL;
-    _shtlSelf.fileL = 0;
-    _shtlSelf.dirL = 0;
-    _shtlSelf.homeL = 0;
+    _shtlPath.home = NULL;
+    _shtlPath.homeL = 0;
 }
 
-/* Resolve _shtlSelf.file, _shtlSelf.dir, and _shtlSelf.home.
- * Must be called before any operation that needs the executable path
- * or the user's home directory. */
+/* Resolve _shtlPath.home.
+ * Must be called before any operation that needs the user's home directory. */
 static int _shtlInit(void) {
     if (_shtlArenaInit(8192)) return 1;
-
-    if (_shtlResolveSelfPath()) {
-        _shtlDestroy();
-        return 1;
-    }
 
     if (_shtlResolveHome()) {
         _shtlDestroy();
@@ -1197,22 +1135,54 @@ static bool _shtlAppendFile(const char* path, const uint32_t pathLen, const char
 static size_t _shtlReadFile(const char* path, const uint32_t pathLen, char** out) {
     (void) pathLen;
     FILE* f = fopen(path, "rb");
-    if (!f) return 0;
+    if (!f) {
+        _shtlVerbose("file not found or cannot open for read: %s", path);
+        return 0;
+    }
 
     fseek(f, 0, SEEK_END);
     long len = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (len < 0) { fclose(f); return 0; }
+    if (len < 0) {
+        fclose(f);
+        _shtlError("failed to stat file: %s", path);
+        return 0;
+    }
 
     char* buf = malloc((size_t)len + 1);
-    if (!buf) { fclose(f); return 0; }
+    if (!buf) {
+        fclose(f);
+        _shtlError("failed to allocate %zu bytes for file: %s", (size_t)len + 1, path);
+        return 0;
+    }
 
     size_t n = fread(buf, 1, (size_t)len, f);
+    if (n != (size_t)len) {
+        fclose(f);
+        free(buf);
+        _shtlError("failed to read file: %s", path);
+        return 0;
+    }
     buf[n] = '\0';
     fclose(f);
 
     *out = buf;
-    return (size_t)len;
+    _shtlVerbose("read %zu bytes from %s", n, path);
+    return n;
+}
+
+/*
+ * Returns true if `path` exists on disk. Used to distinguish "file missing"
+ * (expected, create it) from "file unreadable" (genuine error) in shtlPlug.
+ */
+static bool _shtlFileExists(const char* path) {
+#if SHTL_WIN
+    DWORD attr = GetFileAttributesA(path);
+    return attr != INVALID_FILE_ATTRIBUTES;
+#else
+    struct stat st;
+    return stat(path, &st) == 0;
+#endif
 }
 
 /* ================================================================== *
@@ -1367,28 +1337,12 @@ static uint32_t _shtlCmdFindPath(const char* content, uint32_t contentLen,
     return pathLen;
 }
 
-#endif /* SHTL_WIN */
-
-/* ================================================================== *
- *  Shell Metadata                                                    *
- *                                                                    *
- *  Helpers that map a ShellKind to its comment prefix, RC file path, *
- *  setup line, and init template string.                             *
- * ================================================================== */
-
-/* Comment prefix used in RC-file marker lines for each shell. */
-static const char* _shtlComment(const ShellKind shell) {
-    if (shell == ShellKind_Cmd) return SHTL_COMMENT_CMD;
-    return SHTL_COMMENT_BASH; // bash, zsh, fish, and powershell all use '#'
-}
-
 #define _CMDRC_ON_HOME "init.cmd"
 
 /* Build CMD RC file path and ensure AutoRun registry is set.
  * Writes the resolved path to outBuf on success.  Returns length
  * written (>0), or -1 on failure. */
 static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
-    #if SHTL_WIN
     int32_t res = -1;
     uint32_t da = 0;
     char* autorunContent = (char*)_shtlArenaAlloc(1024);
@@ -1400,7 +1354,7 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
         da += 256;
         int32_t n = snprintf(
             buf, 256, "call \"%.*s%c" _CMDRC_ON_HOME "\"",
-            _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP
+            _shtlPath.homeL, _shtlPath.home, SHTL_SEP
         );
 
         if (n > 256 || n < 0) {
@@ -1413,7 +1367,7 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
 
         int32_t pathLen = snprintf(
             outBuf, bufCap, "%.*s%c" _CMDRC_ON_HOME,
-            _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP
+            _shtlPath.homeL, _shtlPath.home, SHTL_SEP
         );
 
         if (pathLen < 0 || (uint32_t)pathLen >= bufCap) {
@@ -1434,7 +1388,7 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
         da += 256;
         int32_t n = snprintf(
             buf, 256, "%.*s%c" _CMDRC_ON_HOME,
-           _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP
+           _shtlPath.homeL, _shtlPath.home, SHTL_SEP
         );
 
         if (n > 256 || n < 0) {
@@ -1448,7 +1402,7 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
 
         int32_t pathLen = snprintf(
             outBuf, bufCap, "%.*s%c" _CMDRC_ON_HOME,
-            _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP
+            _shtlPath.homeL, _shtlPath.home, SHTL_SEP
         );
 
         if (pathLen < 0 || (uint32_t)pathLen >= bufCap) {
@@ -1473,8 +1427,23 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
     end:
     _shtlArenaDealloc(da);
     return res;
-    #endif
-    return -1;
+}
+
+#undef _CMDRC_ON_HOME
+
+#endif /* SHTL_WIN */
+
+/* ================================================================== *
+ *  Shell Metadata                                                    *
+ *                                                                    *
+ *  Helpers that map a ShellKind to its comment prefix, RC file path, *
+ *  setup line, and init template string.                             *
+ * ================================================================== */
+
+/* Comment prefix used in RC-file marker lines for each shell. */
+static const char* _shtlComment(const ShellKind shell) {
+    if (shell == ShellKind_Cmd) return SHTL_COMMENT_CMD;
+    return SHTL_COMMENT_BASH; // bash, zsh, fish, and powershell all use '#'
 }
 
 /* RC file path for a given shell.  Returns the length written to outBuf,
@@ -1509,12 +1478,10 @@ static int32_t _shtlGetRcPath(const ShellKind shell, char* outBuf, uint32_t bufC
             return 0;
     }
 
-    int32_t r = snprintf(outBuf, bufCap, path, _shtlSelf.homeL, _shtlSelf.home, SHTL_SEP);
+    int32_t r = snprintf(outBuf, bufCap, path, _shtlPath.homeL, _shtlPath.home, SHTL_SEP);
     if (r >= (int32_t)bufCap) return -1;
     return r;
 }
-
-#undef _CMDRC_ON_HOME
 
 /* The one-liner that gets written into an RC file (eval / source / Invoke-Expression). */
 static const char* _shtlGetSetupLine(const ShellKind shell) {
@@ -1816,6 +1783,17 @@ ShtlErr shtlPlug(ShellKind shell) {
     if (rcLen <= 0) {
         _shtlError("unsupported shell '%s' for plug", ShellKind_names[shell]);
         ret = ShtlErr_UnsupportedShell;
+        goto end;
+    }
+
+    if (!_shtlFileExists(rc)) {
+        _shtlInfo("RC file does not exist, creating: %s", rc);
+        if (_shtlAppendSetup(rc, shell, "", 0) < 0) {
+            _shtlError("failed to write %s", rc);
+            ret = ShtlErr_FailedToSetup;
+            goto end;
+        }
+        _shtlInfo("set up in %s", rc);
         goto end;
     }
 
