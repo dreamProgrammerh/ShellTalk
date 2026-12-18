@@ -82,14 +82,14 @@ extern const char* g_startScriptPwsh;
 extern const char* g_startScriptCmd;
 
 /* ============================================================ *
- * Setup lines (what gets written into each shell's RC file)   *
+ * Setup lines (what gets written into each shell's RC file)    *
  * ============================================================ */
 
-#define SHTL_SETUP_BASH   "eval \"$(" SHTL_NAME " " SHTL_FLAG_START "bash)\""
-#define SHTL_SETUP_SH     "eval \"$(" SHTL_NAME " " SHTL_FLAG_START "sh)\""
-#define SHTL_SETUP_ZSH    "eval \"$(" SHTL_NAME " " SHTL_FLAG_START "zsh)\""
-#define SHTL_SETUP_FISH   SHTL_NAME " " SHTL_FLAG_START "fish | source"
-#define SHTL_SETUP_PWSH   "Invoke-Expression ((" SHTL_NAME " " SHTL_FLAG_START "pwsh) -join \"`n\")"
+#define SHTL_SETUP_BASH   "eval \"$(" SHTL_PROGRAM " " SHTL_FLAG_START "bash)\""
+#define SHTL_SETUP_SH     "eval \"$(" SHTL_PROGRAM " " SHTL_FLAG_START "sh)\""
+#define SHTL_SETUP_ZSH    "eval \"$(" SHTL_PROGRAM " " SHTL_FLAG_START "zsh)\""
+#define SHTL_SETUP_FISH   SHTL_PROGRAM " " SHTL_FLAG_START "fish | source"
+#define SHTL_SETUP_PWSH   "Invoke-Expression ((" SHTL_PROGRAM " " SHTL_FLAG_START "pwsh) -join \"`n\")"
 /* CMD uses init.cmd as RC file, registered via Windows AutoRun.
  * The AutoRun value (HKCU\Software\Microsoft\Command Processor\AutoRun)
  * is set to `call "<home>\init.cmd"` so every CMD session sources it.
@@ -98,7 +98,7 @@ extern const char* g_startScriptCmd;
  *   reg add "HKCU\Software\Microsoft\Command Processor" \
  *      /v AutoRun /t REG_EXPAND_SZ /d 'call "<home>\init.cmd"' /f
  */
-#define SHTL_SETUP_CMD    "for /f \"delims=\" %%r in ('echo %TEMP%\\.shtl_%RANDOM%.cmd') @do" \
-                          "@(" SHTL_NAME " " SHTL_FLAG_START "cmd > \"%%r\" && call \"%%r\" & del \"%%r\" 2>nul)"
+#define SHTL_SETUP_CMD    "set \"SHTLSCRIPT=%TEMP%\\.shtl_%RANDOM%.cmd\"\n" \
+                          "doskey " SHTL_NAME "=" SHTL_PROGRAM " shtl:cmd $G \"%SHTLSCRIPT%\" $T call \"%SHTLSCRIPT%\" $* $T del \"%SHTLSCRIPT%\" 2$G nul"
 /*%RM%*/
 /*%RM%*/#endif /* SHELLTALK_SHELLS_H */

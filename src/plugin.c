@@ -428,7 +428,7 @@ static uint32_t _shtlCmdGetAutoRun(char* out, uint32_t outMax) {
 
     st = RegGetValueA(HKEY_CURRENT_USER, "Software\\Microsoft\\Command Processor",
                       "AutoRun", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
-                      NULL, out, &size);
+                      NULL, NULL, &size);
 
     if (st != ERROR_SUCCESS) {
         _shtlVerbose("CMD AutoRun registry value not found (code %ld)", (long)st);
@@ -436,6 +436,16 @@ static uint32_t _shtlCmdGetAutoRun(char* out, uint32_t outMax) {
     }
     if (size > outMax) {
         _shtlError("CMD AutoRun value too large (%lu bytes > %u)", (unsigned long)size, outMax);
+        return 0;
+    }
+
+    size = outMax;
+    st = RegGetValueA(HKEY_CURRENT_USER, "Software\\Microsoft\\Command Processor",
+                      "AutoRun", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                      NULL, out, &size);
+
+    if (st != ERROR_SUCCESS) {
+        _shtlVerbose("CMD AutoRun registry value read failed (code %ld)", (long)st);
         return 0;
     }
 
@@ -507,6 +517,19 @@ static uint32_t _shtlCmdFindPath(const char* content, uint32_t contentLen,
     // Skip leading whitespace
     while (remaining > 0 && (*p == ' ' || *p == '\t')) { p++; remaining--; }
     if (remaining == 0) return 0;
+
+    // Skip "call" prefix if present (e.g. AutoRun: call "C:\path\init.cmd")
+    //  using | 32 on char make it lowercase
+    if (remaining >= 5 &&
+        ((p[0] | 32) == 'c' &&
+         (p[1] | 32) == 'a' &&
+         (p[2] | 32) == 'l' &&
+         (p[3] | 32) == 'l' &&
+         (p[4] == ' ' || p[4] == '\t'))) {
+        p += 5; remaining -= 5;
+        while (remaining > 0 && (*p == ' ' || *p == '\t')) { p++; remaining--; }
+        if (remaining == 0) return 0;
+    }
 
     // If it starts with a quote, extract the quoted segment
     const char* pathStart;
@@ -583,16 +606,28 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
             goto end;
         }
 
+        // Create init.cmd with @echo off at the top.
         int32_t pathLen = snprintf(
-            outBuf, bufCap, "%.*s%c" _CMDRC_ON_HOME,
+            buf, 256, "%.*s%c" _CMDRC_ON_HOME,
             _shtlPath.homeL, _shtlPath.home, SHTL_SEP
         );
+
+        if (pathLen < 0 || (uint32_t)pathLen >= 256) {
+            _shtlError("failed to build CMD init.cmd path");
+            goto end;
+        }
+        if (!_shtlWriteFile(buf, (uint32_t)pathLen, "@echo off\n", 10)) {
+            _shtlError("failed to write CMD init.cmd");
+            goto end;
+        }
 
         if (pathLen < 0 || (uint32_t)pathLen >= bufCap) {
             _shtlError("CMD RC output buffer too small (%u bytes)", bufCap);
             goto end;
         }
 
+        memcpy(outBuf, buf, pathLen);
+        outBuf[pathLen] = '\0';
         res = pathLen;
         goto end;
     }
@@ -660,7 +695,7 @@ static int32_t _shtlMakeCmdRcPath(char* outBuf, uint32_t bufCap) {
 
 /* Comment prefix used in RC-file marker lines for each shell. */
 static const char* _shtlComment(const ShellKind shell) {
-    if (shell == ShellKind_Cmd) return SHTL_COMMENT_CMD;
+    if (shell == ShellKind_Cmd) return SHTL_COMMENT_CMD_INLINE;
     return SHTL_COMMENT_BASH; // bash, zsh, fish, and powershell all use '#'
 }
 
@@ -701,8 +736,9 @@ static int32_t _shtlGetRcPath(const ShellKind shell, char* outBuf, uint32_t bufC
     return r;
 }
 
-/* The one-liner that gets written into an RC file (eval / source / Invoke-Expression). */
-static const char* _shtlGetSetupLine(const ShellKind shell) {
+/* Setup string written into an RC file (eval / source / Invoke-Expression).
+ * May contain embedded newlines for multi-line setups (e.g. CMD). */
+static const char* _shtlGetSetup(const ShellKind shell) {
     switch (shell) {
         case ShellKind_Bash:  return SHTL_SETUP_BASH;
         case ShellKind_Zsh:   return SHTL_SETUP_ZSH;
@@ -750,25 +786,55 @@ static bool _shtlHasSetup(const char* data) {
  * Returns 0 on success, -1 on failure.
  */
 static int32_t _shtlAppendSetup(const char* path, const ShellKind shell, const char* data, size_t dataLen) {
-    const char* line = _shtlGetSetupLine(shell);
+    const char* setup = _shtlGetSetup(shell);
     const char* cmt  = _shtlComment(shell);
-    if (!line) return -1;
+    if (!setup) return -1;
 
     // Ensure the file ends with a newline before appending the block.
     if (dataLen > 0 && data[dataLen - 1] != '\n') {
-        if (!_shtlAppendFile(path, (uint32_t)strlen(path), "\n", 1)) return -1;
+        if (!_shtlAppendFile(path, (uint32_t)strlen(path), "\n", 1))
+            return -1;
     }
 
-    char block[1024];
-    int32_t idx = snprintf(block, sizeof(block),
-        "%s %s" SHTL_MARKER "\n",
-        line, cmt
-    );
+    // Split setup by '\n', append comment + marker to each line, write all.
+    int32_t res = -1;
+    uint32_t da = 0;
+    char* block = (char*)_shtlArenaAlloc(1024);
+    if (!block) return -1;
 
-    if (idx > 1024) return -1;
+    da += 1024;
+    size_t blockL = 0;
+    const char* start = setup;
 
-    if (!_shtlAppendFile(path, (uint32_t)strlen(path), block, (size_t)idx)) return -1;
-    return 0;
+    for (const char* p = setup; ; p++) {
+        if (*p != '\n' && *p != '\0') continue;
+
+        size_t lineL = (size_t)(p - start);
+        if (lineL == 0) goto emptyline;
+
+        int remaining = (int)(1024 - blockL);
+        int32_t idx = snprintf(
+            block + blockL, (size_t)remaining,
+            "%.*s %s" SHTL_MARKER "\n",
+            (int)lineL, start, cmt
+        );
+
+        if (idx < 0) goto end;
+        if ((size_t)idx >= (size_t)remaining) goto end;
+        blockL += (size_t)idx;
+
+        emptyline:
+        if (*p == '\0') break;
+        start = p + 1;
+    }
+
+    if (_shtlAppendFile(path, (uint32_t)strlen(path), block, blockL)) {
+        res = 0;
+    }
+
+    end:
+    _shtlArenaDealloc(da);
+    return res;
 }
 
 /*
