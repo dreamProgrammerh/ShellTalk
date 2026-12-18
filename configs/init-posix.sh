@@ -12,7 +12,7 @@ if [ -z "${_<%unique%>_guard:-}" ]; then
     fi
 
     local _st_stderr
-    _st_stderr=$(command <%name%> "$@" 2>&1 1>/dev/tty)
+    _st_stderr=$(command "<%program%>" "$@" 2>&1 1>/dev/tty)
     local _st_code=$?
 
     # Not a ShellTalk protocol response: pass through stderr and exit code

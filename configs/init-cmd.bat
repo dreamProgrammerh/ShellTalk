@@ -6,7 +6,7 @@ if /i "%~1"=="<%end-flag%>" (
   echo <%end-msg%>
   exit /b 0
 )
-<%name%>.exe %* 2>"%_st_tmp%"
+"<%program%>" %* 2>"%_st_tmp%"
 set "_st_code=%errorlevel%"
 if not "%_st_code%"=="<%code%>" (
   type "%_st_tmp%" 2>nul

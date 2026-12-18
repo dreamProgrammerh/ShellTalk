@@ -387,6 +387,7 @@ int strbApI32(self, int32_t val);
  *
  *   SHTL_NAME        - program name, becomes the shell wrapper function name
  *   SHTL_UNIQUE      - unique tag, feeds into SHTL_MARKER for RC-file line tagging
+ *   SHTL_UNIQUE      - program name or custom path to the program executable
  *   SHTL_FLAG_START  - prefix for the init/flag CLI command
  *   SHTL_FLAG_END    - suffix marking the end of a flag block
  *   SHTL_FLAG_PLUG   - prefix for the plug (install) command
@@ -401,6 +402,10 @@ int strbApI32(self, int32_t val);
 
 #ifndef SHTL_UNIQUE
 #  define SHTL_UNIQUE "ST"
+#endif
+
+#ifndef SHTL_PROGRAM
+#  define SHTL_PROGRAM SHTL_NAME
 #endif
 
 #ifndef SHTL_FLAG_START
@@ -1881,7 +1886,7 @@ const char* g_startScriptBash = InitConfig(
 "      return 0" LineEnd
 "    fi" LineEnd
 "    local _st_stderr" LineEnd
-"    _st_stderr=$(command " SHTL_NAME " \"$@\" 2>&1 1>/dev/tty)" LineEnd
+"    _st_stderr=$(command \"" SHTL_PROGRAM "\" \"$@\" 2>&1 1>/dev/tty)" LineEnd
 "    local _st_code=$?" LineEnd
 "    if [ \"$_st_code\" -ne " ToString(SHTL_CODE) " ]; then" LineEnd
 "      if [ -n \"$_st_stderr\" ]; then" LineEnd
@@ -1984,7 +1989,7 @@ const char* g_startScriptSh = InitConfig(
 "      return 0" LineEnd
 "    fi" LineEnd
 "    local _st_stderr" LineEnd
-"    _st_stderr=$(command " SHTL_NAME " \"$@\" 2>&1 1>/dev/tty)" LineEnd
+"    _st_stderr=$(command \"" SHTL_PROGRAM "\" \"$@\" 2>&1 1>/dev/tty)" LineEnd
 "    local _st_code=$?" LineEnd
 "    if [ \"$_st_code\" -ne " ToString(SHTL_CODE) " ]; then" LineEnd
 "      if [ -n \"$_st_stderr\" ]; then" LineEnd
@@ -2087,7 +2092,7 @@ const char* g_startScriptZsh = InitConfig(
 "      return 0" LineEnd
 "    fi" LineEnd
 "    local _st_stderr" LineEnd
-"    _st_stderr=$(command " SHTL_NAME " \"$@\" 2>&1 1>/dev/tty)" LineEnd
+"    _st_stderr=$(command \"" SHTL_PROGRAM "\" \"$@\" 2>&1 1>/dev/tty)" LineEnd
 "    local _st_code=$?" LineEnd
 "    if [ \"$_st_code\" -ne " ToString(SHTL_CODE) " ]; then" LineEnd
 "      if [ -n \"$_st_stderr\" ]; then" LineEnd
@@ -2189,7 +2194,7 @@ const char* g_startScriptFish = InitConfig(
 "      echo " SHTL_END_MSG "" LineEnd
 "      return 0" LineEnd
 "    end" LineEnd
-"    set -l _st_stderr (command _" SHTL_NAME " $argv 2>&1 >/dev/tty)" LineEnd
+"    set -l _st_stderr (command \"" SHTL_PROGRAM "\" $argv 2>&1 >/dev/tty)" LineEnd
 "    set -l _st_code $status" LineEnd
 "    if test \"$_st_code\" -ne " ToString(SHTL_CODE) "" LineEnd
 "      if test -n \"$_st_stderr\"" LineEnd
@@ -2300,7 +2305,7 @@ const char* g_startScriptPwsh = InitConfig(
 "      return" LineEnd
 "    }" LineEnd
 "    $psi = New-Object System.Diagnostics.ProcessStartInfo" LineEnd
-"    $psi.FileName = \"_" SHTL_NAME "\"" LineEnd
+"    $psi.FileName = \"" SHTL_PROGRAM "\"" LineEnd
 "    $psi.UseShellExecute = $false" LineEnd
 "    $psi.RedirectStandardOutput = $true" LineEnd
 "    $psi.RedirectStandardError = $true" LineEnd
@@ -2458,7 +2463,7 @@ const char* g_startScriptCmd = InitConfig(
 "  echo " SHTL_END_MSG "" CmdInlineEnd
 "  exit /b 0" CmdInlineEnd
 ")" CmdInlineEnd
-"" SHTL_NAME ".exe %* 2>\"%_st_tmp%\"" CmdInlineEnd
+"\"" SHTL_PROGRAM "\" %* 2>\"%_st_tmp%\"" CmdInlineEnd
 "set \"_st_code=%errorlevel%\"" CmdInlineEnd
 "if not \"%_st_code%\"==\"" ToString(SHTL_CODE) "\" (" CmdInlineEnd
 "  type \"%_st_tmp%\" 2>nul" CmdInlineEnd

@@ -13,7 +13,7 @@ if (-not (Test-Path Variable:_<%unique%>_guard)) {
     }
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = "_<%name%>"
+    $psi.FileName = "<%program%>"
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true

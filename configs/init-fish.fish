@@ -11,7 +11,7 @@ if not set -q _<%unique%>_guard
       return 0
     end
 
-    set -l _st_stderr (command _<%name%> $argv 2>&1 >/dev/tty)
+    set -l _st_stderr (command "<%program%>" $argv 2>&1 >/dev/tty)
     set -l _st_code $status
 
     # Not a ShellTalk protocol response: pass through stderr and exit code

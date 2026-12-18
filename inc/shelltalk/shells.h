@@ -23,6 +23,7 @@
  *
  *   SHTL_NAME        - program name, becomes the shell wrapper function name
  *   SHTL_UNIQUE      - unique tag, feeds into SHTL_MARKER for RC-file line tagging
+ *   SHTL_UNIQUE      - program name or custom path to the program executable
  *   SHTL_FLAG_START  - prefix for the init/flag CLI command
  *   SHTL_FLAG_END    - suffix marking the end of a flag block
  *   SHTL_FLAG_PLUG   - prefix for the plug (install) command
@@ -37,6 +38,10 @@
 
 #ifndef SHTL_UNIQUE
 #  define SHTL_UNIQUE "ST"
+#endif
+
+#ifndef SHTL_PROGRAM
+#  define SHTL_PROGRAM SHTL_NAME
 #endif
 
 #ifndef SHTL_FLAG_START
