@@ -1,467 +1,123 @@
-# shelltalk -- Usage Guide
+# shelltalk - Usage Guide
 
 shelltalk is a C library that lets CLI programs communicate back to the
-calling shell.
-Your program writes environment variables and shell commands through stderr; a shell wrapper function intercepts them
-and acts on them.
+calling shell. Your program writes environment variables and shell commands
+through stderr; a shell wrapper function intercepts them and acts on them.
 
-This document covers every public function with working examples.
+This document covers the public API, configuration macros, and protocol 
+operations with working examples.
 
 ---
 
-## 1. Quick Start
+## 1. Using shelltalk in your project
 
-### Step 1 -- Drop the `shtl/` folder into your project
+Only the generated `inc/shelltalk.h` is the public library. Copy it into 
+your project and include it through that single header - do not include 
+any `inc/shelltalk/*.h` file directly.
 
-```
-your-project/
-  src/
-    shtl/
-      shelltalk.h        // generated header (macros, init templates)
-      shtl.h             // public API declarations
-      shtl.c             // library implementation
-      shtl_config.h      // YOUR config -- edit this
-    main.c
-```
+### The include pattern
 
-Copy the `shtl/` folder from the shelltalk repo. All four files stay
-together -- no scattered headers, no separate include directories.
-
-### Step 2 -- Edit `shtl_config.h`
+ShellTalk uses a single-header pattern where `shelltalk.h` is included 
+**twice** in the same translation unit: once for declarations, once
+for implementation. Follow this exact order in your `.c` file:
 
 ```c
-// shtl_config.h -- shelltalk configuration
-// Edit this file.  It is included by both shelltalk.h and shtl.c,
-// so your macros are visible to every translation unit.
+/* 1. Configuration macros go here, BEFORE the first include.
+   All macros are #ifndef-guarded so your definitions take precedence. */
+#define SHTL_NAME "myapp"
 
-#ifndef SHTL_CONFIG_H
-#define SHTL_CONFIG_H
+#include "shelltalk.h"   // first include - declarations only
 
-#define SHTL_NAME             "myapp"
-#define SHTL_VERSION          "2.0.0"
-#define SHTL_GUARD            "_MYAPP_SHELLTALK"
-#define SHTL_START_MARKER     ">>> myapp 2.0.0 >>>"
-#define SHTL_END_MARKER       "<<< myapp 2.0.0 <<<"
-#define SHTL_LINE_END_MARKER  "<MYAPP>" // MUST be unique
-#define SHTL_ENV_CODE         89
-#define SHTL_EXE_CODE         90
-#define SHTL_CLEAR_CMD        "--clear"
-#define SHTL_CLEAR_MSG        "myapp: shell integration removed"
-#define SHTL_INIT_CMD         "--init"
-#define SHTL_PLUG_IN_CMD      "--plug"
-#define SHTL_PLUG_OUT_CMD     "--unplug"
+/* 2. User code can go here. */
 
-#endif // SHTL_CONFIG_H
+#define SHELLTALK_C 1    // enables the implementation section
+
+#include "shelltalk.h"   // second include - implementation
+
+/* User code can go here too. */
 ```
 
-**Three macros are critical and must always be unique:**
+**Rules:**
 
-- **`SHTL_NAME`** -- the program name. This becomes the shell wrapper
-  function name and appears in RC file markers. If two programs on the
-  same system both use `"shtl"`, their shell integrations collide.
+- Both includes must be in the same translation unit (same `.c` file),
+   in this exact order. Splitting them across files will break the build.
+- All configuration macros must be defined **before** the first 
+   `#include "shelltalk.h"`.
+- Do not include any `inc/shelltalk/*.h` header directly, always go 
+   through the generated `shelltalk.h`.
 
-- **`SHTL_GUARD`** -- the shell variable that prevents the wrapper
-  function from being redefined on every RC file re-source. If two
-  programs share the same guard (e.g. `"_SHELL_TALK_INIT"`), the second
-  program's wrapper will be silently skipped because the guard is
-  already set by the first.
-
-- **`SHTL_LINE_END_MARKER`** -- the tag on every line of the setup
-  block in RC files.  `--unplug` strips lines by matching this marker.
-  If two programs share the same marker, `--unplug` from one strips
-  the other's lines too.
-
-### Step 3 -- Include and use
-
-**STB-style (single file, `#include` everything):**
+### Minimal example
 
 ```c
-#define SHTL_IMPLEMENTATION
-#include "shtl/shelltalk.h"
+#define SHTL_NAME "myapp"
+#define SHTL_UNIQUE "MY"
+
+#include "shelltalk.h"
 
 int main(int argc, char* argv[]) {
     int ret;
-    if (shtl_handleArgs(argc, argv, &ret))
+    if (shtlArgs(argc, argv, &ret))
+        return ret;   // shelltalk handled built-in commands
+
+    // --- your program logic --- //
+
+    // Set an env var in the parent shell
+    shtStVar(SHSL("PROJECT"), SHSL("/home/user/src"));
+
+    // Run a command in the parent shell
+    shtCmd(SHSL("cd /home/user/src"));
+
+    // --- end --- //
+
+    return shtlEnd(0);
+}
+
+#define SHELLTALK_C 1
+#include "shelltalk.h"
+```
+
+`shtlArgs` automatically resolves your program's absolute path at startup,
+so the `|%program%|` placeholder in setup scripts and init templates gets
+substituted with the real path before being written to RC files.
+
+---
+
+## 2. Built-in commands (shtlArgs)
+
+`shtlArgs(argc, argv, &ret)` checks `argv[1]` against the built-in flag
+prefixes and handles them completely. Call it at the very top of `main()`.
+
+| Flag prefix      | Action                                             |
+| ---------------- | -------------------------------------------------- |
+| `shtl:<shell>`   | Print the init template for `<shell>` to stdout    |
+| `p:shtl:<shell>` | Install shell integration into the shell's RC file |
+| `u:shtl:<shell>` | Remove shell integration from the shell's RC file  |
+
+The shell name can also be passed as the next argument: `shtl: bash`,
+`p:shtl: bash`, `u:shtl: bash`.
+
+Return value:
+
+- **1** - a built-in command was recognized and handled. The caller must
+   return `*ret` immediately.
+- **0** - `argv[1]` is not a shelltalk command. Proceed with your own
+   argument parsing.
+
+Example:
+
+```c
+int main(int argc, char* argv[]) {
+    int ret;
+    if (shtlArgs(argc, argv, &ret))
         return ret;
-
-    printf("Hello from myapp!\n");
-    return shtl_exit(0);
+    // your own argument parsing starts here
 }
 ```
 
-Compile as a single translation unit:
-
-```bash
-gcc -std=c99 -Wall -Wextra -o myapp src/main.c
-```
-
-**Separate compilation (link `shtl.c` as its own object):**
-
-```c
-#include "shtl/shelltalk.h"
-
-int main(int argc, char* argv[]) {
-    int ret;
-    if (shtl_handleArgs(argc, argv, &ret))
-        return ret;
-
-    printf("Hello from myapp!\n");
-    return shtl_exit(0);
-}
-```
-
-Compile:
-
-```bash
-gcc -std=c99 -Wall -Wextra -o myapp src/main.c src/shtl/shtl.c
-```
-
-On Windows with MSVC:
-
-```powershell
-cl /W4 src/main.c src/shtl/shtl.c /link advapi32.lib
-```
-
-### Step 4 -- Install and run
-
-```bash
-./myapp --plug bash
-myapp
-Hello from myapp!
-```
-
-**Protocol limitation:** In the current protocol version (v1), only one
-kind of instruction can be sent per invocation -- you can send multiple
-env vars, or multiple commands, but not a mix of both in the same run.
-Calling a different instruction type resets the pipe. See the full
-specification in [protocol.md](protocol.md).
-
----
-
-## 2. Two Include Modes
-
-shelltalk supports two ways to include the library.
-Both read macros from `shtl_config.h`, so your configuration is always shared between the header and the implementation
-regardless of which mode you choose.
-
-### STB-style (`SHTL_IMPLEMENTATION`)
-
-The entire library compiles as part of your single translation unit.
-`shelltalk.h` includes `shtl.h` at the end, and when `SHTL_IMPLEMENTATION`
-is defined, it also includes `shtl.c`.
-
-```c
-// main.c
-#define SHTL_IMPLEMENTATION
-#include "shtl/shelltalk.h"
-```
-
-**Advantages:** Simplest possible setup. No separate compilation unit.
-No linker flags. Just one `#include` and you're done.
-
-**Disadvantages:** Every file that includes `shelltalk.h` with
-`SHTL_IMPLEMENTATION` compiles the full library. In practice, you only
-do this in one `.c` file (usually `main.c`), so this is not an issue.
-
-### Separate compilation
-
-`shelltalk.h` and `shtl.c` are compiled as independent translation units.
-The linker combines them. This is the traditional C library approach.
-
-```c
-// main.c  (and any other file that calls shtl_* functions)
-#include "shtl/shelltalk.h"
-```
-
-```bash
-gcc -std=c99 -Wall -Wextra -o myapp main.c shtl/shtl.c
-```
-
-**Advantages:** The library is compiled once.
-Multiple source files can include `shelltalk.h` without duplicating the implementation.
-
-**Disadvantages:** Slightly more complex build command.
-On Windows you need `/link advapi32.lib`.
-
-### Why `shtl_config.h`?
-
-You might wonder: why not just `#define` macros before `#include
-"shelltalk.h"` like STB libraries normally do?
-
-Because with **separate compilation**, `shtl.c` is its own translation
-unit. A `#define` in `main.c` is invisible to `shtl.c`. The wrapper
-function name, guard variable, RC file markers, and uninstall logic all
-depend on these macros. If `shtl.c` doesn't see your `SHTL_NAME`, it
-uses the default `"shtl"` -- and your custom name only applies to the
-header, creating a mismatch.
-
-`shtl_config.h` solves this by being a shared file that **both**
-`shelltalk.h` and `shtl.c` include. Your macros are visible everywhere.
-
-For STB-style include, defining macros before the include *does* work
-(since it's all one TU), but using `shtl_config.h` keeps both modes
-consistent and lets you switch between them without changing anything.
-
----
-
-## 3. Setting Environment Variables
-
-`shtl_sendEnvVar` queues an environment variable for the calling shell.
-The shell wrapper reads it from stderr and runs `export KEY=VALUE`.
-
-```c
-#define SHTL_IMPLEMENTATION
-#include "shtl/shelltalk.h"
-#include <stdio.h>
-
-int main(int argc, char* argv[]) {
-    int ret;
-    if (shtl_handleArgs(argc, argv, &ret))
-        return ret;
-
-    // Send a single env var
-    shtl_sendEnvVar("MY_VAR", 6, "hello", 5);
-
-    // Send multiple env vars in one invocation
-    shtl_sendEnvVar("EDITOR", 6, "vim", 3);
-    shtl_sendEnvVar("PROJECT", 7, "/home/user/src", 14);
-    shtl_sendEnvVar("DEBUG", 5, "1", 1);
-
-    return shtl_exit(0);
-}
-```
-
-Compile and install:
-
-```bash
-gcc -std=c99 -Wall -Wextra -o myapp src/main.c
-./myapp --plug bash
-```
-
-Run it:
-
-```bash
-$ myapp
-$ echo $MY_VAR
-hello
-$ echo $EDITOR
-vim
-$ echo $PROJECT
-/home/user/src
-```
-
-### Testing with the test directive syntax
-
-The reference implementation (the main.c shipped with shelltalk) supports a
-compact test syntax so you can exercise the protocol without building a
-custom binary:
-
-```bash
-$ ./shtl =MY_VAR:hello
-$ echo $MY_VAR
-hello
-
-$ ./shtl =EDITOR:vim =PROJECT:/home/user/src
-$ echo $EDITOR $PROJECT
-vim /home/user/src
-```
-
-Each `=KEY:VALUE` argument calls `shtl_sendEnvVar`. The process exits
-with code `SHTL_ENV_CODE` (89), and the shell wrapper exports the variables.
-
-### Using `shtl_sendEnvVar` directly
-
-```c
-bool ok;
-
-ok = shtl_sendEnvVar("MY_VAR", 6, "hello", 5);
-// ok == true
-
-ok = shtl_sendEnvVar("PATH", 4, "/opt/bin", 8);
-// ok == true
-```
-
-**Parameters:**
-
-| Parameter  | Description                        |
-|------------|------------------------------------|
-| `name`     | Variable name (e.g. `"PATH"`)      |
-| `nameLen`  | Length of `name` in bytes          |
-| `value`    | Variable value (e.g. `"/opt/bin"`) |
-| `valueLen` | Length of `value` in bytes         |
-
-**Returns:** `true` on success, `false` if the internal buffer is full.
-
----
-
-## 4. Running Shell Commands
-
-`shtl_sendCmd` queues a command for the calling shell to execute via `eval`.
-
-```c
-#define SHTL_IMPLEMENTATION
-#include "shtl/shelltalk.h"
-#include <stdio.h>
-
-int main(int argc, char* argv[]) {
-    int ret;
-    if (shtl_handleArgs(argc, argv, &ret))
-        return ret;
-
-    // Change directory
-    shtl_sendCmd("cd /tmp", 7);
-
-    // Set an alias
-    shtl_sendCmd("alias ll='ls -la'", 18);
-
-    // Add to PATH
-    shtl_sendCmd("export PATH=$PATH:/opt/bin", 25);
-
-    return shtl_exit(0);
-}
-```
-
-Run it:
-
-```bash
-$ myapp
-$ pwd
-/tmp
-$ ll
-total 8
-drwxrwxrwt  2 root root 4096 ...
-$ echo $PATH
-...:/opt/bin
-```
-
-### Multiple commands
-
-Each call to `shtl_sendCmd` appends a line to the internal buffer. All
-queued commands are flushed to stderr at once when `shtl_exit(0)` is called.
-The shell wrapper executes them sequentially.
-
-```c
-shtl_sendCmd("cd /tmp", 7);
-shtl_sendCmd("export X=1", 11);
-shtl_sendCmd("echo changed to $PWD", 20);
-```
-
-### Continuation lines (backslash)
-
-If a command line ends with a backslash (`\`), the shell wrapper joins it
-with the next line before executing. This lets you send multi-line
-constructs that are composed at runtime:
-
-```c
-// These two lines are joined into: echo hello world
-shtl_sendCmd("echo hello \\", 12);
-shtl_sendCmd("world", 5);
-
-// Or with single call
-shtl_sendCmd("echo hello \\\nworld", 18);
-```
-
-The shell wrapper handles the continuation -- your C code just appends
-individual lines.
-
-### Testing with the test directive syntax
-
-```bash
-$ ./shtl ^'cd /tmp'
-$ pwd
-/tmp
-
-$ ./shtl ^'alias ll="ls -la"'
-$ ll
-total 8
-...
-```
-
-The `^` prefix sends everything after it as a command. The process exits
-with code `SHTL_EXE_CODE` (90).
-
----
-
-## 5. Using `shtl_handleArgs()`
-
-This single function handles all built-in shelltalk CLI commands. Call it
-at the very top of `main()`, before any of your own argument parsing.
-
-```c
-int main(int argc, char* argv[]) {
-    int ret;
-    if (shtl_handleArgs(argc, argv, &ret))
-        return ret;   // shelltalk handled it -- exit immediately
-
-    // Your own argument parsing starts here
-    // ...
-}
-```
-
-**Return value convention:**
-
-- Returns `true` -- a built-in command was recognized and handled.
-  The caller **must** return `*ret` immediately. Do not run any app logic.
-- Returns `false` -- `argv[1]` is not a shelltalk command.
-  Proceed with your own argument parsing.
-
-### What each built-in command does
-
-#### `./myapp --init bash`
-
-Prints the complete shell function source code for bash to stdout. The
-output is suitable for `eval`:
-
-```bash
-$ ./myapp --init bash
-if [ -z "${_MYAPP_SHELLTALK:-}" ]; then
-  _MYAPP_SHELLTALK=1
-  myapp () {
-    ...
-  }
-fi
-```
-
-Typical usage:
-
-```bash
-eval "$(myapp --init bash)"
-```
-
-But you normally do not run this manually -- `--plug` does it for you.
-
-#### `./myapp --plug zsh`
-
-Appends a 3-line `eval`/`source` block to `~/.zshrc`. The block is marked
-with `SHTL_LINE_END_MARKER` so it can be removed cleanly later. Idempotent:
-if the marker is already present, it does nothing.
-
-```bash
-$ ./myapp --plug zsh
-# Added to ~/.zshrc:
-#   # >>> myapp 2.0.0 >>><MYAPP>
-#   eval "$(myapp --init zsh)"
-#   # <<< myapp 2.0.0 >>><MYAPP>
-```
-
-After plugging, open a new terminal (or `source ~/.zshrc`) and the wrapper
-function is active.
-
-#### `./myapp --unplug bash`
-
-Removes all lines ending with the marker string from `~/.bashrc`. This
-strips the 3-line setup block without touching any other content in the
-file.
-
-```bash
-$ ./myapp --unplug bash
-# Marked lines removed from ~/.bashrc
-```
-
-#### Supported shells
+### Supported shells
 
 | Argument               | Shell         | RC file                          |
-|------------------------|---------------|----------------------------------|
+| ---------------------- | ------------- | -------------------------------- |
 | `sh` or `posix`        | POSIX sh      | `~/.shrc` or `~/.profile`        |
 | `bash`                 | Bash          | `~/.bashrc`                      |
 | `zsh`                  | Zsh           | `~/.zshrc`                       |
@@ -471,413 +127,329 @@ $ ./myapp --unplug bash
 
 ---
 
-## 6. `shtl_exit()` vs `shtl_exitNow()`
+## 3. Configuration macros
 
-### `shtl_exit(int code)` -- normal path
+Configuration defaults live in `inc/shelltalk/shells.h` and are guarded
+by `#ifndef`, so you define your values **before** the first 
+`#include "shelltalk.h"`.
 
-Returns an exit code from your function.
-You return this value from `main()`.
+| Macro                     | Default                                   | Can Change? | Purpose                                          |
+| ------------------------- | ----------------------------------------- | ----------- | ------------------------------------------------ |
+| `SHTL_NAME`               | `"shtl"`                                  | Yes         | Program / wrapper name (**must be unique**)      |
+| `SHTL_UNIQUE`             | `"ST"`                                    | Yes         | Unique tag, feeds into `SHTL_MARKER`             |
+| `SHTL_FLAG_START`         | `"shtl:"`                                 | Yes         | Prefix for the init/flag CLI command             |
+| `SHTL_FLAG_END`           | `"e:shtl:"`                               | Yes         | Suffix marking the end of a flag block           |
+| `SHTL_FLAG_PLUG`          | `"p:shtl:"`                               | Yes         | Prefix for the plug (install) command            |
+| `SHTL_FLAG_UNPLUG`        | `"u:shtl:"`                               | Yes         | Prefix for the unplug (remove) command           |
+| `SHTL_END_MSG`            | `SHTL_NAME ": shell integration removed"` | Yes         | Message printed on clear                         |
+| `SHTL_ADD_MARKERS`        | `0`                                       | Yes         | 0/1: tag RC-file lines with `SHTL_MARKER`        |
+| `SHTL_MARKER`             | `"S<" SHTL_UNIQUE ">T"`                   | No          | Tag appended to RC-file lines                    |
+| `SHTL_PROGRAM_IS_RUNTIME` | `1`                                       | Yes         | 0/1: runtime placeholder vs compile-time literal |
+| `SHTL_PROGRAM`            | `\|%program%\|`                           | Not Runtime | Program path string literal/placeholder          |
 
-- **`code != 0`** (error path): Returns `code` as-is. No pipe flush.
-  Any queued env vars or commands are discarded.
+`SHTL_NAME` and `SHTL_UNIQUE` must be unique to avoid collisions with
+other shelltalk-based tools.
 
-- **`code == 0`** (success path): Writes the accumulated pipe buffer to
-  stderr, then returns the protocol exit code (`SHTL_ENV_CODE` 89 or
-  `SHTL_EXE_CODE` 90). The shell wrapper intercepts this code and reads
-  the data from stderr.
+### Program path & runtime substitution
 
-- **Pipe is empty, `code == 0`**: Returns 0. No stderr write. This is
-  the common case when your program runs normally without sending any
-  env vars or commands.
+`shtlArgs` automatically resolves your program's absolute path at startup
+(Windows: `GetModuleFileNameA`; POSIX: `readlink("/proc/self/exe")`). 
+The resolved path is stored internally and used to replace the `|%program%|`
+placeholder in setup lines and init scripts.
 
-```c
-// Normal run, nothing sent
-return shtl_exit(0);   // returns 0
-
-// Normal run, env vars sent
-shtl_sendEnvVar("X", 1, "1", 1);
-return shtl_exit(0);   // writes "X=1\n" to stderr, returns 89
-
-// Normal run, commands sent
-shtl_sendCmd("cd /tmp", 7);
-return shtl_exit(0);   // writes "cd /tmp\n" to stderr, returns 90
-
-// Error
-return shtl_exit(1);   // returns 1, no pipe flush
-```
-
-### `shtl_exitNow()` -- immediate exit
-
-Calls `exit()` directly instead of returning.
-Use this when you need to exit from deep inside a call stack
-where propagating a return value back to `main()` is impractical.
-
-Behavior is identical to `shtl_exit(0)` with one difference: if the pipe
-buffer is empty, it exits with code 0 without writing anything to stderr.
+**`shtlSetProgramPath`**: Set the program path used for runtime substitution:
 
 ```c
-void deep_function(void) {
-    if (fatal_error) {
-        fprintf(stderr, "fatal: out of memory\n");
-        // Cannot easily return an exit code through 5 levels of callers
-        shtl_exitNow(); // exit(0), no pipe flush
-    }
-
-    // Normal work...
-    shtl_sendEnvVar("RESULT", 6, "ok", 2);
-    shtl_exitNow(); // flushes "RESULT=ok\n" to stderr, exit(89)
-}
+void shtlSetProgramPath(ShString path);
 ```
 
-### When to use which
-
-| Situation                     | Use                   |
-|-------------------------------|-----------------------|
-| End of `main()`, normal flow  | `return shtl_exit(0)` |
-| End of `main()`, error        | `return shtl_exit(1)` |
-| Early exit deep in call stack | `shtl_exitNow()`      |
+The path is stored internally and used to replace `SHTL_PROGRAM`
+("|%program%|") in setup lines and init scripts when 
+`SHTL_PROGRAM_IS_RUNTIME` is `1`.
 
 ---
 
-## 7. `shtl_shellFromName()`
+## 4. Sending instructions
+
+Queue instructions into the internal buffer, then flush with `shtlEnd(0)`.
+
+### Environment variables (opcode 10)
+
+```c
+shtStVar(SHSL("MY_VAR"), SHSL("hello"));
+shtStVar(SHSL("EDITOR"), SHSL("vim"));
+```
+
+### Unset env var (opcode 11)
+
+```c
+shtUnVar(SHSL("TEMP_VAR"));
+```
+
+### PATH manipulation (opcodes 12/13)
+
+```c
+shtApPath(SHSL("/opt/bin"));   // append to PATH
+shtPpPath(SHSL("/usr/local")); // prepend to PATH
+```
+
+### Raw commands (opcode 20)
+
+```c
+shtCmd(SHSL("cd /tmp"));
+shtCmd(SHSL("alias ll='ls -la'"));
+```
+
+### Cross-shell cd (opcode 21)
+
+```c
+shtCd(SHSL("/home/user/projects"));
+```
+
+### File/directory operations (opcodes 22-27)
+
+```c
+shtMkDir(SHSL("/tmp/mydir"));
+shtMkFile(SHSL("/tmp/myfile.txt"));
+shtCopy(SHSL("src"), SHSL("dest"));
+shtMove(SHSL("old"), SHSL("new"));
+shtRmDir(SHSL("/tmp/mydir"));
+shtRmFile(SHSL("/tmp/myfile.txt"));
+```
+
+### User-facing output (opcodes 30-34)
+
+```c
+shtInfo(SHSL("operation completed"));
+shtWarning(SHSL("deprecated setting"));
+shtError(SHSL("something went wrong"));
+shtSuccess(SHSL("done"));
+shtFmtError(SHSL("module"), SHSL("errno:message"), 42);
+```
+
+---
+
+## 5. shtlEnd
+
+`shtlEnd(int code)` ends shelltalk and returns the exit code.
+You return this value from `main()`.
+
+- **`code != 0`** (error path): Returns `code` as-is. No pipe flush.
+   Any queued instructions are discarded.
+- **`code == 0`** (success path): Writes the accumulated pipe buffer
+   to stderr, then returns exit code 69. The shell wrapper intercepts
+   this code and reads the data from stderr.
+- **Pipe is empty, `code == 0`**: Returns 0. No stderr write. This 
+   is the common case when your program runs normally without
+   sending any env vars or commands.
+
+```c
+// Normal run, nothing sent
+return shtlEnd(0); // returns 0
+
+// Normal run, instructions sent
+shtStVar(SHSL("X"), SHSL("1"));
+return shtlEnd(0); // writes "10|X=1\n" to stderr, returns 69
+
+// Error
+return shtlEnd(1); // returns 1, no pipe flush
+```
+
+---
+
+## 6. Shell lookup (shtlShellFrom)
 
 Parses a user-supplied shell name string into a `ShellKind` enum value.
 
 ```c
-#include "shtl/shelltalk.h"
-#include <stdio.h>
+ShellKind s;
 
-void demo(void) {
-    ShellKind s;
+s = shtlShellFrom(SHSL("bash"));       // ShellKind_Bash
+s = shtlShellFrom(SHSL("zsh"));        // ShellKind_Zsh
+s = shtlShellFrom(SHSL("fish"));       // ShellKind_Fish
+s = shtlShellFrom(SHSL("sh"));         // ShellKind_Sh
+s = shtlShellFrom(SHSL("powershell")); // ShellKind_Pwsh
+s = shtlShellFrom(SHSL("cmd"));        // ShellKind_Cmd
 
-    s = shtl_shellFromName("bash", 4);       // SK_bash
-    s = shtl_shellFromName("zsh", 3);        // SK_zsh
-    s = shtl_shellFromName("fish", 4);       // SK_fish
-    s = shtl_shellFromName("sh", 2);         // SK_sh
-    s = shtl_shellFromName("powershell", 10); // SK_powershell
-    s = shtl_shellFromName("cmd", 3);        // SK_cmd
+// Aliases
+s = shtlShellFrom(SHSL("pwsh"));       // ShellKind_Pwsh
+s = shtlShellFrom(SHSL("posix"));      // ShellKind_Sh
 
-    // Aliases
-    s = shtl_shellFromName("pwsh", 4);       // SK_powershell
-    s = shtl_shellFromName("posix", 5);      // SK_sh
+// Unrecognized
+s = shtlShellFrom(SHSL("xyz"));        // ShellKind_Unknown
 
-    // Unrecognized
-    s = shtl_shellFromName("xyz", 3);        // SK_unknown
-
-    // Convert back to a human-readable name
-    printf("Shell: %s\n", ShellKind_names[SK_bash]);  // "bash"
-}
+// Convert back to a human-readable name
+printf("Shell: %s\n", ShellKind_names[ShellKind_Bash]); // "bash"
 ```
 
 **Parameters:**
 
 | Parameter | Description                                          |
-|-----------|------------------------------------------------------|
+| --------- | ---------------------------------------------------- |
 | `name`    | String to parse (e.g. `"bash"`, `"pwsh"`, `"posix"`) |
 | `nameLen` | Length of `name` in bytes                            |
 
-**Returns:** The matching `ShellKind`, or `SK_unknown` if not recognized.
+**Returns:** The matching `ShellKind`, or `ShellKind_Unknown` if not
+recognized.
 
-**Aliases:** `"posix"` maps to `SK_sh`, `"pwsh"` maps to `SK_powershell`.
+**Aliases:** `"posix"` -> `ShellKind_Sh`, `"pwsh"` -> `ShellKind_Pwsh`.
 
-You typically do not need to call this yourself -- `shtl_handleArgs` calls
-it internally when parsing `--plug`, `--unplug`, and `--init` arguments.
-Use it when you need to accept a shell name from your own configuration
-or CLI flags.
-
----
-
-## 8. Configuration Reference
-
-All configuration is done through macros in `shtl_config.h`. Both
-`shelltalk.h` and `shtl.c` include this file, so your settings apply
-everywhere regardless of whether you use STB-style or separate compilation.
-
-### Why `shtl_config.h` instead of `#define` before include?
-
-With separate compilation, `shtl.c` is its own translation unit.  
-A `#define` in your `main.c` is invisible to `shtl.c`. The wrapper function
-name, guard variable, and uninstall markers all depend on these macros --
-a mismatch between header and implementation causes silent bugs (e.g. the
-wrapper function gets the wrong name).
-
-`shtl_config.h` is included by both, so your macros are always visible
-to the implementation.
-
-### Macro Table
-
-| Macro                  | Default                | Purpose                                     |
-|------------------------|------------------------|---------------------------------------------|
-| `SHTL_NAME`            | `"shtl"`               | Program / wrapper name (**must be unique**) |
-| `SHTL_VERSION`         | `"0.1.0"`              | Version string                              |
-| `SHTL_GUARD`           | `"_SHL_TALK_INIT"`     | Shell guard variable (**must be unique**)   |
-| `SHTL_START_MARKER`    | `">>> shtl 0.1.0 >>>"` | Block start in RC files                     |
-| `SHTL_END_MARKER`      | `"<<< shtl 0.1.0 <<<"` | Block end in RC files                       |
-| `SHTL_LINE_END_MARKER` | `"<ST>"`               | Per-line marker (**must be unique**)        |
-| `SHTL_ENV_CODE`        | `89`                   | Exit code for env vars                      |
-| `SHTL_EXE_CODE`        | `90`                   | Exit code for commands                      |
-| `SHTL_CLEAR_CMD`       | `"--clear"`            | Session cleanup command                     |
-| `SHTL_CLEAR_MSG`       | `SHTL_NAME ": ..."`    | Message printed on clear                    |
-| `SHTL_INIT_CMD`        | `"--init"`             | Print init template                         |
-| `SHTL_PLUG_IN_CMD`     | `"--plug"`             | Install into RC file                        |
-| `SHTL_PLUG_OUT_CMD`    | `"--unplug"`           | Remove from RC file                         |
-
-### `SHTL_USE_DEFAULT`
-
-If you don't want to create a `shtl_config.h`, you can define
-`SHTL_USE_DEFAULT 1` before including `shelltalk.h`. This activates
-built-in defaults for every macro.  **Do not use this in production** --
-the defaults for `SHTL_NAME` (`"shtl"`) and `SHTL_LINE_END_MARKER`
-(`"<ST>"`) will collide with any other shelltalk-based tool that also
-uses defaults. This is only appropriate for quick demos and testing.
+You typically do not need to call this yourself, `shtlArgs` calls it
+internally when parsing built-in commands. Use it when you need to 
+accept a shell name from your own configuration or CLI flags.
 
 ---
 
-## 9. Integrating Into an Existing Project
+## 7. Init script (shtlInitScript)
 
-### Step 1 -- Drop the folder
-
-```
-your-project/
-  src/
-    shtl/
-      shelltalk.h        # generated header (macros, init templates)
-      shtl.h             # public API declarations
-      shtl.c             # library implementation
-      shtl_config.h      # edit this -- your macros go here
-    main.c               # your existing main source
-```
-
-### Step 2 -- Edit `shtl_config.h`
-
-Set `SHTL_NAME`, `SHTL_GUARD`, and `SHTL_LINE_END_MARKER` at minimum.
-All three must be unique to avoid collisions with other shelltalk-based
-tools. See Section 8.
-
-### Step 3 -- Add to your build system
-
-**Makefile (STB-style):**
-
-```makefile
-CC = gcc
-CFLAGS = -std=c99 -Wall -Wextra
-
-myapp: src/main.c
-	$(CC) $(CFLAGS) -o $@ $^
-```
-
-**Makefile (separate compilation):**
-
-```makefile
-CC = gcc
-CFLAGS = -std=c99 -Wall -Wextra
-SRCS = src/main.c src/shtl/shtl.c
-OBJS = $(SRCS:.c=.o)
-
-myapp: $(OBJS)
-	$(CC) $(CFLAGS) -o $@ $^
-
-src/main.o: src/main.c src/shtl/shelltalk.h
-src/shtl/shtl.o: src/shtl/shtl.c src/shtl/shelltalk.h
-```
-
-**CMakeLists.txt (STB-style):**
-
-```cmake
-add_executable(myapp src/main.c)
-set_target_properties(myapp PROPERTIES C_STANDARD 99)
-```
-
-**CMakeLists.txt (separate compilation):**
-
-```cmake
-add_executable(myapp src/main.c src/shtl/shtl.c)
-set_target_properties(myapp PROPERTIES C_STANDARD 99)
-```
-
-### Step 4 -- Include and use
+Copies the init template for a shell into a buffer. Typically you
+print it to stdout when the user passes `shtl:<shell>` (though
+`shtlArgs` does this for you).
 
 ```c
-// main.c
-#define SHTL_IMPLEMENTATION   // STB-style: pulls in shtl.c
-#include "shtl/shelltalk.h"
-
-int main(int argc, char* argv[]) {
-    int ret;
-    if (shtl_handleArgs(argc, argv, &ret))
-        return ret;
-
-    // ... your existing argument parsing ...
-    // ... your existing app logic ...
-
-    return shtl_exit(0);
-}
+char buf[8192];
+uint32_t n = shtlInitScript(ShellKind_Bash, buf, sizeof(buf));
+buf[n] = '\0';
+fputs(buf, stdout);
 ```
 
-### Step 5 -- Replace `return 0;` with `return shtl_exit(0);`
+The buffer is **NOT NUL-terminated**, the caller must do that.
+The output flows through `|%program%|` runtime substitution 
+before being printed.
+
+---
+
+## 8. Plug / Unplug
+
+`shtlPlug(shell)` installs shell integration. `shtlUnplug(shell)` removes it.
+
+| Shell         | RC file                                |
+| ------------- | -------------------------------------- |
+| bash          | `~/.bashrc`                            |
+| zsh           | `~/.zshrc`                             |
+| sh (POSIX)    | `~/.profile` or `~/.shrc`              |
+| fish          | `~/.config/fish/config.fish`           |
+| PowerShell    | `$PROFILE`                             |
+| cmd (Windows) | `<home>\init.cmd` via AutoRun registry |
+
+Both are idempotent: plugging when already set up does nothing; unplugging
+when nothing is installed reports "already ok."
 
 ```c
-// Before:
-    return 0;
-
-// After:
-    return shtl_exit(0);
+shtlPlug(ShellKind_Bash);    // adds to ~/.bashrc
+shtlUnplug(ShellKind_Zsh);   // removes from ~/.zshrc
 ```
 
-If you have error exits, use `return shtl_exit(nonzero);` which passes the
-code through without flushing the pipe.
+For CMD on Windows, `init.cmd` is created with an `@echo off` prefix and
+setup blocks are appended to existing content rather than overwriting it.
 
-### Step 6 -- Use `shtl_sendEnvVar()` / `shtl_sendCmd()` as needed
+---
 
-Wherever your program needs to set a shell variable or run a shell command,
-call the appropriate function. The data is buffered and flushed at exit.
+## 9. ShString and SHSL macros
+
+`ShString` is a counted string view:
 
 ```c
-// In some handler deep in your code:
-shtl_sendEnvVar("LAST_PROJECT", 12, "/home/user/src/myapp", 20);
-// Or
-shtl_sendCmd("cd /home/user/src/myapp", 23);
+typedef struct ShString ShString;
+struct ShString {
+    const char* const   str;
+    uint32_t            len;
+};
+```
+
+Construct with `SHSL("literal")` (excludes the NUL terminator) or 
+`SHS(ptr, length)`:
+
+```c
+shtStVar(SHSL("KEY"), SHSL("value"));    // from string literals
+shtStVar(SHS(ptr, len), SHS(val, vlen)); // from pointer + length
+```
+
+`SHSL` is the most common form - it computes the length automatically 
+using `sizeof(string) - 1`, so you don't need to count bytes by hand.
+
+---
+
+## 10. shtlKill
+
+`shtlKill()` releases all shelltalk internal state without exiting or
+flushing. Calls `_shtlDestroy()` and `_shtEnd()` to free the bump arena,
+pipe buffer, and any other held resources. Use this when your program
+will no longer communicate with the parent shell and wants to release 
+memory before continuing with other work.
+
+Does not flush any pending protocol data and does not exit the process.
+
+```c
+shtlKill();
 ```
 
 ---
 
-## 10. The Test Directives
+## 11. Protocol reference
 
-The reference implementation (`main.c`) includes test directives that let
-you exercise the shelltalk protocol from the command line without building
-a custom TUI. These are useful for development, debugging, and scripting.
+ShellTalk v2 uses exit code **69** with `NN|payload` lines on stderr.
+Each line is self-describing: a two-digit opcode prefix followed by 
+a pipe and payload. This allows mixing multiple instruction types 
+in a single invocation.
 
-### `=KEY:VALUE` -- send an environment variable
+| Category                 | Opcode | Function       | Signature                                                            |
+| ------------------------ | ------ | -------------- | -------------------------------------------------------------------- |
+| 0x Internal / Meta       | 00     | `shtPing`      | `res_t shtPing(void)`                                                |
+| 0x Internal / Meta       | 01     | `shtUninstall` | `res_t shtUninstall(void)`                                           |
+| 0x Internal / Meta       | 02     | `shtRefresh`   | `res_t shtRefresh(void)`                                             |
+| 1x Environment Variables | 10     | `shtStVar`     | `res_t shtStVar(ShString key, ShString val)`                         |
+| 1x Environment Variables | 11     | `shtUnVar`     | `res_t shtUnVar(ShString key)`                                       |
+| 1x Environment Variables | 12     | `shtApPath`    | `res_t shtApPath(ShString path)`                                     |
+| 1x Environment Variables | 13     | `shtPpPath`    | `res_t shtPpPath(ShString path)`                                     |
+| 1x Environment Variables | 14     | `shtVarFile`   | `res_t shtVarFile(ShString key, ShString path)`                      |
+| 1x Environment Variables | 15     | `shtReloadEnv` | `res_t shtReloadEnv(ShString path)`                                  |
+| 2x Shell Commands        | 20     | `shtCmd`       | `res_t shtCmd(ShString command)`                                     |
+| 2x Shell Commands        | 21     | `shtCd`        | `res_t shtCd(ShString dir)`                                          |
+| 2x Shell Commands        | 22     | `shtMkDir`     | `res_t shtMkDir(ShString path)`                                      |
+| 2x Shell Commands        | 23     | `shtMkFile`    | `res_t shtMkFile(ShString path)`                                     |
+| 2x Shell Commands        | 24     | `shtRmDir`     | `res_t shtRmDir(ShString path)`                                      |
+| 2x Shell Commands        | 25     | `shtRmFile`    | `res_t shtRmFile(ShString path)`                                     |
+| 2x Shell Commands        | 26     | `shtCopy`      | `res_t shtCopy(ShString src, ShString dst)`                          |
+| 2x Shell Commands        | 27     | `shtMove`      | `res_t shtMove(ShString oPath, ShString nPath)`                      |
+| 3x User-Facing Output    | 30     | `shtError`     | `res_t shtError(ShString message)`                                   |
+| 3x User-Facing Output    | 31     | `shtFmtError`  | `res_t shtFmtError(ShString title, ShString message, uint32_t code)` |
+| 3x User-Facing Output    | 32     | `shtWarning`   | `res_t shtWarning(ShString message)`                                 |
+| 3x User-Facing Output    | 33     | `shtInfo`      | `res_t shtInfo(ShString message)`                                    |
+| 3x User-Facing Output    | 34     | `shtSuccess`   | `res_t shtSuccess(ShString message)`                                 |
 
-The `=` prefix (with no space) followed by `KEY:VALUE` calls
-`shtl_sendEnvVar`. The process exits with code `SHTL_ENV_CODE` (89).
+Opcodes use a two-digit decimal number. The first digit identifies the
+**category**, the second digit identifies the **specific operation**
+within that category:
 
-```bash
-$ ./shtl =MY_VAR:hello
-$ echo $MY_VAR
-hello
-
-$ ./shtl =FOO:bar =BAZ:qux
-$ echo $FOO $BAZ
-bar qux
-
-$ ./shtl =PATH:/opt/bin:$PATH
-$ echo $PATH
-/opt/bin:/usr/bin:/bin
 ```
+  Category 0x - Internal / Meta
+    00  Ping (health check, no-op)
+    01  Self-uninstall (wrapper removes itself from session)
+    02  Self-update (reload init script)
 
-### `^COMMAND` -- send a shell command
+  Category 1x - Environment Variables
+    10  Set env var           "10|key=val"
+    11  Unset env var         "11|key"
+    12  Append to PATH        "12|path"
+    13  Prepend to PATH       "13|path"
+    14  Write var to file     "14|key:path"
+    15  Reload env from file  "15|path"
 
-The `^` prefix (with no space) followed by a command calls `shtl_sendCmd`.
-The process exits with code `SHTL_EXE_CODE` (90).
+  Category 2x - Shell Commands
+    20  Raw command           "20|command"
+    21  Cross-shell cd        "21|dir"
+    22  C-S mkdir             "22|path"
+    23  C-S rmdir             "23|path"
+    24  C-S Create file       "24|path"
+    25  C-S Remove file       "25|path"
+    26  C-S Copy              "26|'src' 'dest'"
+    27  C-S Move / Rename     "27|'oPath' 'nPath'"
 
-```bash
-$ ./shtl ^'cd /tmp'
-$ pwd
-/tmp
-
-$ ./shtl ^'alias ll="ls -la"'
-$ ll
-total 8
-...
+  Category 3x - User-Facing Output
+    30  Raw error to stderr   "30|message"
+    31  Formatted error       "31|title:message:code"
+    32  Warning               "32|message"
+    33  Info                  "33|message"
+    34  Success               "34|message"
 ```
-
-### Standalone prefix: `= KEY:VALUE` or `^ COMMAND`
-
-When the prefix character is alone as an argument (followed by a space or
-nothing), the next argument is used as the value. This avoids shell
-quoting issues.
-
-```bash
-$ ./shtl = "MY VAR:hello world"
-$ echo "$MY VAR"
-hello world
-
-$ ./shtl ^ 'cd /tmp && ls'
-$ pwd
-/tmp
-```
-
-### Multi-word commands
-
-When using the standalone `^` prefix, all subsequent arguments are joined
-with spaces into a single command string:
-
-```bash
-$ ./shtl ^ cd /tmp /some/path
-# Equivalent to: shtl_sendCmd("cd /tmp /some/path", 18)
-```
-
-> Still not implemented
-
-### Whitespace trimming
-
-Leading and trailing whitespace is trimmed from values in all forms:
-
-```bash
-$ ./shtl = "  MY_VAR  :  hello world  "
-$ echo "$MY_VAR"
-hello world
-```
-
-### Mixing directives
-
-**V1 protocol limitation:** Only one instruction type survives per
-invocation. If you mix `=` and `^` directives, the last type wins and
-the pipe is reset. This is a protocol constraint -- see
-[protocol.md](protocol.md) for details.
-
-```bash
-$ ./shtl =PROJECT:/home/user/src ^'cd /home/user/src =EDITOR:vim'
-# PROJECT is discarded (pipe reset by ^)
-# cd /home/user/src executes
-# EDITOR is discarded (pipe reset by =)
-$ echo $EDITOR
-# (empty -- EDITOR was discarded)
-```
-
-In a future protocol version (v2), mixed instructions will be supported
-via type-prefixed lines (e.g. `10|KEY=VALUE`, `20|command`). See
-[protocol.md](protocol.md) for the planned v2 specification.
-
----
-
-## Quick Reference
-
-### All 9 Public Functions
-
-| Function                                 | Purpose                                |
-|------------------------------------------|----------------------------------------|
-| `shtl_shellFromName(name, len)`          | Parse shell name string to `ShellKind` |
-| `shtl_sendEnvVar(name, nLen, val, vLen)` | Queue env var for shell                |
-| `shtl_sendCmd(cmd, len)`                 | Queue shell command                    |
-| `shtl_handleArgs(argc, argv, &ret)`      | Handle `--init`, `--plug`, `--unplug`  |
-| `shtl_exit(code)`                        | Flush pipe and return exit code        |
-| `shtl_exitNow()`                         | Flush pipe and call `exit()`           |
-| `shtl_initScript(shell, buf, size)`      | Copy init template into buffer         |
-| `shtl_plug(shell)`                       | Install shell integration              |
-| `shtl_unplug(shell)`                     | Remove shell integration               |
-
-### `ShellKind` Enum
-
-| Value | Name            | String         |
-|-------|-----------------|----------------|
-| 1     | `SK_sh`         | `"sh"`         |
-| 2     | `SK_bash`       | `"bash"`       |
-| 3     | `SK_zsh`        | `"zsh"`        |
-| 4     | `SK_fish`       | `"fish"`       |
-| 5     | `SK_powershell` | `"powershell"` |
-| 6     | `SK_cmd`        | `"cmd"`        |
-| 0     | `SK_unknown`    | `"unknown"`    |
-
-### Exit Code Protocol
-
-| Code                 | Meaning                  | Shell wrapper action                  |
-|----------------------|--------------------------|---------------------------------------|
-| 89 (`SHTL_ENV_CODE`) | Env vars on stderr       | `export` each line                    |
-| 90 (`SHTL_EXE_CODE`) | Commands on stderr       | `eval` each line                      |
-| 0                    | Normal exit (pipe empty) | No action                             |
-| Other                | Error / normal           | Print stderr to terminal, return code |
-
-**V1 limitation:** Only one instruction type per invocation. See
-[protocol.md](protocol.md) for the full wire specification and v2 plans.
