@@ -21,16 +21,21 @@
  * User-overridable config macros (define before including shells.h,
  * or in config.h). Defaults apply if left undefined.
  *
- *   SHTL_NAME        - program name, becomes the shell wrapper function name
- *   SHTL_UNIQUE      - unique tag, feeds into SHTL_MARKER for RC-file line tagging
- *   SHTL_UNIQUE      - program name or custom path to the program executable
- *   SHTL_FLAG_START  - prefix for the init/flag CLI command
- *   SHTL_FLAG_END    - suffix marking the end of a flag block
- *   SHTL_FLAG_PLUG   - prefix for the plug (install) command
- *   SHTL_FLAG_UNPLUG - prefix for the unplug (remove) command
- *   SHTL_END_MSG     - message printed when integration is removed (unplug)
- *   SHTL_ADD_MARKERS - 0/1: whether to tag RC-file lines with SHTL_MARKER
- *   SHTL_MARKER      - tag appended to RC-file lines (built from SHTL_UNIQUE)
+ *   SHTL_NAME              - program name, becomes the shell wrapper function name
+ *   SHTL_UNIQUE            - unique tag, feeds into SHTL_MARKER for RC-file line tagging
+ *   SHTL_FLAG_START        - prefix for the init/flag CLI command
+ *   SHTL_FLAG_END          - suffix marking the end of a flag block
+ *   SHTL_FLAG_PLUG         - prefix for the plug (install) command
+ *   SHTL_FLAG_UNPLUG       - prefix for the unplug (remove) command
+ *   SHTL_END_MSG           - message printed when integration is removed (unplug)
+ *   SHTL_ADD_MARKERS       - 0/1: whether to tag RC-file lines with SHTL_MARKER
+ *   SHTL_MARKER            - tag appended to RC-file lines (built from SHTL_UNIQUE)
+ *   SHTL_PROGRAM           - program path: "|%program%|" placeholder when SHTL_PROGRAM_IS_RUNTIME=1,
+ *                               literal name (SHTL_NAME) when 0.
+ *   SHTL_PROGRAM_IS_RUNTIME - 0/1: when 1 (default), SHTL_PROGRAM is the runtime
+ *                                 placeholder "|%program%|" replaced at program start;
+ *                                 when 0, SHTL_PROGRAM is a compile-time literal
+ *                                 (defaults to SHTL_NAME if undefined).
  */
 #ifndef SHTL_NAME
 #  define SHTL_NAME "shtl"
@@ -40,8 +45,23 @@
 #  define SHTL_UNIQUE "ST"
 #endif
 
-#ifndef SHTL_PROGRAM
-#  define SHTL_PROGRAM SHTL_NAME
+#ifndef SHTL_PROGRAM_IS_RUNTIME
+#  define SHTL_PROGRAM_IS_RUNTIME 1
+#endif
+
+#if SHTL_PROGRAM_IS_RUNTIME
+#  ifdef SHTL_PROGRAM
+#    undef SHTL_PROGRAM
+#  endif
+#  define SHTL_PROGRAM "|%program%|"
+#else
+#  ifndef SHTL_PROGRAM
+#    ifdef _WIN32
+#      define SHTL_PROGRAM SHTL_NAME ".exe"
+#    else
+#      define SHTL_PROGRAM SHTL_NAME
+#    endif
+#  endif
 #endif
 
 #ifndef SHTL_FLAG_START
@@ -99,6 +119,7 @@ extern const char* g_startScriptCmd;
  *      /v AutoRun /t REG_EXPAND_SZ /d 'call "<home>\init.cmd"' /f
  */
 #define SHTL_SETUP_CMD    "set \"SHTLSCRIPT=%TEMP%\\.shtl_%RANDOM%.cmd\"\n" \
-                          "doskey " SHTL_NAME "=" SHTL_PROGRAM " shtl:cmd $G \"%SHTLSCRIPT%\" $T call \"%SHTLSCRIPT%\" $* $T del \"%SHTLSCRIPT%\" 2$G nul"
+                          "doskey " SHTL_NAME "=" SHTL_PROGRAM " " SHTL_FLAG_START "cmd $G \"%SHTLSCRIPT%\" " \
+                          "$T call \"%SHTLSCRIPT%\" $* $T del \"%SHTLSCRIPT%\" 2$G nul"
 /*%RM%*/
 /*%RM%*/#endif /* SHELLTALK_SHELLS_H */

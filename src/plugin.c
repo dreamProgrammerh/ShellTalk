@@ -40,11 +40,8 @@
 #    pragma comment(lib, "advapi32")
 #  endif
 #else
-#  ifndef _POSIX_C_SOURCE
-#    define _POSIX_C_SOURCE 200809L
-#  endif
 #  include <sys/stat.h>
-#  include <unistd.h>
+#  include <sys/types.h> // for ssize_t
 #endif
 
 /* ================================================================== *
@@ -131,6 +128,13 @@ static void _shtlVerbose(const char* fmt, ...) {
     va_end(args);
 }
 
+static void _shtlLog(const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    _shtlVLog(stdout, fmt, args);
+    va_end(args);
+}
+
 /* ================================================================== *
  *  Internal State                                                    *
  * ================================================================== */
@@ -145,8 +149,10 @@ static struct {
 /* Resolved once at init time. */
 static struct {
     const char* home;   // user's home directory
+    const char* program;
     uint32_t homeL;
-} _shtlPath = { NULL, 0 };
+    uint32_t programL;
+} _shtlPath = { NULL, NULL, 0, 0 };
 
 /* ================================================================== *
  *  Arena Allocator                                                   *
@@ -248,6 +254,8 @@ static void _shtlDestroy(void) {
     _shtlArenaDestroy();
     _shtlPath.home = NULL;
     _shtlPath.homeL = 0;
+    _shtlPath.program = NULL;
+    _shtlPath.programL = 0;
 }
 
 /* Resolve _shtlPath.home.
@@ -763,6 +771,60 @@ static const char* _shtlGetTemplateInit(const ShellKind shell) {
     }
 }
 
+#if SHTL_PROGRAM_IS_RUNTIME
+/* Replace every occurrence of SHTL_PROGRAM ("|%program%|") in `buf`
+ * with _shtlPath.program.  Updates *bufLen to the new length.
+ * Returns 0 on success, 1 on failure (buffer too small, program unset).
+ * Done in-place with memmove - zero arena allocation. */
+int _shtlInsertProgram(char* buf, uint32_t* bufLen, uint32_t bufMax) {
+    const char* placeholder = SHTL_PROGRAM;
+    const uint32_t placeholderL = (uint32_t)sizeof(SHTL_PROGRAM) - 1;
+    const char* path = _shtlPath.program;
+    const uint32_t pathL = _shtlPath.programL;
+
+    if (!path || pathL == 0) {
+        _shtlError("program path not set");
+        return 1;
+    }
+
+    uint32_t i = 0;
+    while (i + placeholderL <= *bufLen) {
+        if (memcmp(buf + i, placeholder, placeholderL) != 0) {
+            i++;
+            continue;
+        }
+
+        if (pathL > placeholderL) {
+            /* Expansion: shift tail forward, then insert path. */
+            uint32_t tmpL = pathL - placeholderL;
+            if (*bufLen + tmpL + 1 > bufMax) {
+                _shtlError("insert program: result too large (%u > %u)",
+                            *bufLen + tmpL, bufMax - 1);
+                return 1;
+            }
+            uint32_t tailLen = *bufLen - i - placeholderL;
+            memmove(buf + i + placeholderL + tmpL, buf + i + placeholderL, tailLen);
+            memcpy(buf + i, path, pathL);
+            *bufLen += tmpL;
+        } else if (pathL < placeholderL) {
+            /* Contraction: insert path, shift tail left. */
+            uint32_t diff = placeholderL - pathL;
+            uint32_t tailLen = *bufLen - i - placeholderL;
+            memcpy(buf + i, path, pathL);
+            memmove(buf + i + pathL, buf + i + placeholderL, tailLen);
+            *bufLen -= diff;
+        } else {
+            /* Same length: overwrite in place. */
+            memcpy(buf + i, path, pathL);
+        }
+
+        i += pathL;
+    }
+
+    return 0;
+}
+#endif
+
 /* ================================================================== *
  *  RC File Management                                                *
  *                                                                    *
@@ -828,6 +890,13 @@ static int32_t _shtlAppendSetup(const char* path, const ShellKind shell, const c
         start = p + 1;
     }
 
+    #if SHTL_PROGRAM_IS_RUNTIME
+    if (_shtlInsertProgram(block, (uint32_t*)&blockL, 1024)) {
+        _shtlError("failed to insert program path for setup");
+        goto end;
+    }
+    #endif
+
     if (_shtlAppendFile(path, (uint32_t)strlen(path), block, blockL)) {
         res = 0;
     }
@@ -891,6 +960,44 @@ static int32_t _shtlStripMarkedLines(const char* path, const uint32_t pathLen) {
 /* ================================================================== *
  *  Public API                                                        *
  * ================================================================== */
+
+ShString shtlGetProgramAbsPath(void) {
+    /* Returns the running program's absolute path as a ShString.
+     * The string lives in the bump arena and is valid until _shtlDestroy(). */
+    char* buf = (char*)_shtlArenaAlloc(4096);
+    if (!buf) {
+        _shtlError("failed to allocate buffer for program path");
+        return SHS(NULL, 0);
+    }
+
+#if SHTL_WIN
+    DWORD n = GetModuleFileNameA(NULL, buf, 4096);
+    if (n == 0 || n >= 4096) {
+        _shtlError("failed to get module file name");
+        _shtlArenaDealloc(4096);
+        return SHS(NULL, 0);
+    }
+    _shtlArenaDealloc(4096 - n);
+    return SHS(buf, (uint32_t)n);
+#else
+    extern ssize_t readlink(const char* pathname, char* buf, size_t bufsiz);
+
+    ssize_t n = readlink("/proc/self/exe", buf, 4096 - 1);
+    if (n < 0) {
+        _shtlError("failed to readlink /proc/self/exe");
+        _shtlArenaDealloc(4096);
+        return SHS(NULL, 0);
+    }
+    buf[n] = '\0';
+    _shtlArenaDealloc(4096 - (uint32_t)n - 1);
+    return SHS(buf, (uint32_t)n);
+#endif
+}
+
+void shtlSetProgramPath(ShString path) {
+    _shtlPath.program = path.str;
+    _shtlPath.programL = path.len;
+}
 
 ShellKind shtlShellFrom(ShString name) {
     if (name.len == 0) return ShellKind_Unknown;
@@ -956,6 +1063,19 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
         return 1;
     }
 
+    if (_shtlPath.programL == 0) {
+        ShString selfPath = shtlGetProgramAbsPath();
+
+        // empty mean error
+        if (selfPath.len == 0) {
+            _shtlError("failed to get program abs path");
+            *ret = 1;
+            goto finish;
+        }
+
+        shtlSetProgramPath(selfPath);
+    }
+
     if (strcmp(flag, SHTL_FLAG_START) == 0) {
         char* buf = malloc(_SHTL_INIT_MEMORY);
         if (!buf) {
@@ -964,7 +1084,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
             goto finish;
         }
 
-        const uint32_t n = shtlInitScript(shell, buf, _SHTL_INIT_MEMORY - 1);
+        uint32_t n = shtlInitScript(shell, buf, _SHTL_INIT_MEMORY - 1);
         if (n == 0) {
             free(buf);
             _shtlError("failed to get start script for shell (%s)", ShellKind_names[shell]);
@@ -972,8 +1092,16 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
             goto finish;
         }
 
+        #if SHTL_PROGRAM_IS_RUNTIME
+        if (_shtlInsertProgram(buf, &n, _SHTL_INIT_MEMORY)) {
+            _shtlError("failed to insert program path for shell (%s)", ShellKind_names[shell]);
+            *ret = 1;
+            goto finish;
+        }
+        #endif
+
         buf[n] = '\0';
-        fputs(buf, stdout);
+        _shtlLog(buf);
         free(buf);
     } else if (strcmp(flag, SHTL_FLAG_PLUG) == 0) {
         ShtlErr e;

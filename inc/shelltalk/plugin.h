@@ -63,6 +63,29 @@ extern const char* ShtlErr_names[];
 ShellKind shtlShellFrom(ShString name);
 
 /*
+ * shtlGetProgramAbsPath - Get the running program's absolute path.
+ *
+ * Returns:
+ *   ShString with the program's absolute path, or SHS(NULL, 0) on failure.
+ *   The string lives in the bump arena and is valid until _shtlDestroy().
+ *
+ * Example:
+ *   ShString path = shtlGetProgramAbsPath();   // "/usr/bin/shtl" or "C:\\Program Files\\shtl.exe"
+ */
+ShString shtlGetProgramAbsPath(void);
+
+/*
+ * shtlSetProgramPath - Set the program path used for runtime substitution.
+ *
+ * Parameters:
+ *   path  - program path as a ShString
+ *
+ * The path is stored internally and used to replace SHTL_PROGRAM ("|%program%|")
+ * in setup lines and init scripts when SHTL_PROGRAM_IS_RUNTIME is 1.
+ */
+void shtlSetProgramPath(ShString path);
+
+/*
  * shtlArgs - Intercept built-in shelltalk CLI commands.
  *
  * Call this at the very top of main().  It checks argv[1] against
