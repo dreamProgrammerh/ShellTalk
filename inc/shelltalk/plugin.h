@@ -63,18 +63,6 @@ extern const char* ShtlErr_names[];
 ShellKind shtlShellFrom(ShString name);
 
 /*
- * shtlGetProgramAbsPath - Get the running program's absolute path.
- *
- * Returns:
- *   ShString with the program's absolute path, or SHS(NULL, 0) on failure.
- *   The string lives in the bump arena and is valid until _shtlDestroy().
- *
- * Example:
- *   ShString path = shtlGetProgramAbsPath();   // "/usr/bin/shtl" or "C:\\Program Files\\shtl.exe"
- */
-ShString shtlGetProgramAbsPath(void);
-
-/*
  * shtlSetProgramPath - Set the program path used for runtime substitution.
  *
  * Parameters:
@@ -115,48 +103,39 @@ void shtlSetProgramPath(ShString path);
 int shtlArgs(uint32_t argCount, char** argValue, int* ret);
 
 /*
- * shtlExit - Flush the stderr pipe and return the exit code.
+ * shtlEnd - End shelltalk and return the exit code.
  *
- * If `code` is non-zero, returns it immediately (error / normal exit,
- * nothing to flush to the shell).
+ * Flushes the accumulated pipe buffer to stderr, releases all internal
+ * state (bump arena, pipe buffer), and returns the appropriate exit code.
+ * If `code` is non-zero, returns it immediately without flushing.
+ * If `code` is 0, writes the pipe buffer to stderr and returns exit code 69.
  *
- * If `code` is 0, writes the accumulated pipe buffer to stderr and
- * returns the stored exit code (SHTL_ENV_CODE or SHTL_EXE_CODE),
- * which was set by shtl_sendEnvVar / shtl_sendCmd.
- * The pipe buffer is freed after flushing.
+ * This does not call exit(); it returns the code for the caller to return
+ * from main().
  *
  * Parameters:
  *   code  - your program's return value (0 if pipe should flush)
  *
  * Returns:
- *   `code` if non-zero, otherwise the protocol exit code.
+ *   `code` if non-zero, otherwise the protocol exit code (69).
  *
  * Example:
- *   return shtlExit(0);
+ *   return shtlEnd(0);
  */
-int shtlExit(int code);
+int shtlEnd(int code);
 
 /*
- * shtlExitNow - Immediately exit the process with the protocol.
+ * shtlKill - Release all shelltalk internal state without exiting.
  *
- * Like shtlExit(), but calls exit() directly instead of returning.
- * Useful for early returns deep in call stacks where propagating
- * a return value back to main() is impractical.
+ * Calls _shtlDestroy() and _shtEnd() to free the bump arena, pipe
+ * buffer, and any other held resources.  Use this when you know your
+ * program will no longer communicate with the parent shell and want
+ * to release memory before continuing with other work.
  *
- * If the pipe buffer is empty (nothing was sent), exits with code 0
- * without writing anything to stderr.
- *
- * Does not return.
- *
- * Example:
- *   if (error) {
- *       fprintf(stderr, "fatal: %s\n", msg);
- *       shtlExitNow();   // exits immediately, no pipe flush needed
- *   }
- *   shtStVar(SHSL("RESULT"), SHSL("ok"));
- *   shtlExitNow();       // flushes "RESULT=ok\n" to stderr, exits 89
+ * Does not flush any pending protocol data and does not exit the
+ * process.
  */
-void shtlExitNow(void);
+void shtlKill(void);
 
 /*
  * shtlInitScript - Copy the init template for a shell into a buffer.

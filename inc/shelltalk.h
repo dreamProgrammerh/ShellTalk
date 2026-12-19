@@ -184,18 +184,6 @@ extern const char* ShtlErr_names[];
 ShellKind shtlShellFrom(ShString name);
 
 /*
- * shtlGetProgramAbsPath - Get the running program's absolute path.
- *
- * Returns:
- *   ShString with the program's absolute path, or SHS(NULL, 0) on failure.
- *   The string lives in the bump arena and is valid until _shtlDestroy().
- *
- * Example:
- *   ShString path = shtlGetProgramAbsPath();   // "/usr/bin/shtl" or "C:\\Program Files\\shtl.exe"
- */
-ShString shtlGetProgramAbsPath(void);
-
-/*
  * shtlSetProgramPath - Set the program path used for runtime substitution.
  *
  * Parameters:
@@ -236,48 +224,39 @@ void shtlSetProgramPath(ShString path);
 int shtlArgs(uint32_t argCount, char** argValue, int* ret);
 
 /*
- * shtlExit - Flush the stderr pipe and return the exit code.
+ * shtlEnd - End shelltalk and return the exit code.
  *
- * If `code` is non-zero, returns it immediately (error / normal exit,
- * nothing to flush to the shell).
+ * Flushes the accumulated pipe buffer to stderr, releases all internal
+ * state (bump arena, pipe buffer), and returns the appropriate exit code.
+ * If `code` is non-zero, returns it immediately without flushing.
+ * If `code` is 0, writes the pipe buffer to stderr and returns exit code 69.
  *
- * If `code` is 0, writes the accumulated pipe buffer to stderr and
- * returns the stored exit code (SHTL_ENV_CODE or SHTL_EXE_CODE),
- * which was set by shtl_sendEnvVar / shtl_sendCmd.
- * The pipe buffer is freed after flushing.
+ * This does not call exit(); it returns the code for the caller to return
+ * from main().
  *
  * Parameters:
  *   code  - your program's return value (0 if pipe should flush)
  *
  * Returns:
- *   `code` if non-zero, otherwise the protocol exit code.
+ *   `code` if non-zero, otherwise the protocol exit code (69).
  *
  * Example:
- *   return shtlExit(0);
+ *   return shtlEnd(0);
  */
-int shtlExit(int code);
+int shtlEnd(int code);
 
 /*
- * shtlExitNow - Immediately exit the process with the protocol.
+ * shtlKill - Release all shelltalk internal state without exiting.
  *
- * Like shtlExit(), but calls exit() directly instead of returning.
- * Useful for early returns deep in call stacks where propagating
- * a return value back to main() is impractical.
+ * Calls _shtlDestroy() and _shtEnd() to free the bump arena, pipe
+ * buffer, and any other held resources.  Use this when you know your
+ * program will no longer communicate with the parent shell and want
+ * to release memory before continuing with other work.
  *
- * If the pipe buffer is empty (nothing was sent), exits with code 0
- * without writing anything to stderr.
- *
- * Does not return.
- *
- * Example:
- *   if (error) {
- *       fprintf(stderr, "fatal: %s\n", msg);
- *       shtlExitNow();   // exits immediately, no pipe flush needed
- *   }
- *   shtStVar(SHSL("RESULT"), SHSL("ok"));
- *   shtlExitNow();       // flushes "RESULT=ok\n" to stderr, exits 89
+ * Does not flush any pending protocol data and does not exit the
+ * process.
  */
-void shtlExitNow(void);
+void shtlKill(void);
 
 /*
  * shtlInitScript - Copy the init template for a shell into a buffer.
@@ -1119,6 +1098,37 @@ static void _shtlMkdir(const char* path) {
  *  File I/O                                                          *
  * ================================================================== */
 
+static ShString _shtlGetProgramAbsPath(void) {
+    /* Returns the running program's absolute path as a ShString.
+     * The string lives in the bump arena and is valid until _shtlDestroy(). */
+    char* buf = (char*)_shtlArenaAlloc(4096);
+    if (!buf) {
+        _shtlError("failed to allocate buffer for program path");
+        return SHS(NULL, 0);
+    }
+
+#if SHTL_WIN
+    DWORD n = GetModuleFileNameA(NULL, buf, 4096 - 1);
+    if (n == 0 || n >= 4096 - 1) {
+        _shtlError("failed to get module file name");
+        _shtlArenaDealloc(4096);
+        return SHS(NULL, 0);
+    }
+#else
+    extern ssize_t readlink(const char* pathname, char* buf, size_t bufsiz);
+
+    ssize_t n = readlink("/proc/self/exe", buf, 4096 - 1);
+    if (n < 0) {
+        _shtlError("failed to readlink /proc/self/exe");
+        _shtlArenaDealloc(4096);
+        return SHS(NULL, 0);
+    }
+#endif
+    buf[n] = '\0';
+    _shtlArenaDealloc(4096 - (uint32_t)n - 1);
+    return SHS(buf, (uint32_t)n);
+}
+
 /*
  * Ensure all parent directories of `path` exist, creating them as needed.
  * Returns true on success, false on failure.
@@ -1792,39 +1802,6 @@ static int32_t _shtlStripMarkedLines(const char* path, const uint32_t pathLen) {
  *  Public API                                                        *
  * ================================================================== */
 
-ShString shtlGetProgramAbsPath(void) {
-    /* Returns the running program's absolute path as a ShString.
-     * The string lives in the bump arena and is valid until _shtlDestroy(). */
-    char* buf = (char*)_shtlArenaAlloc(4096);
-    if (!buf) {
-        _shtlError("failed to allocate buffer for program path");
-        return SHS(NULL, 0);
-    }
-
-#if SHTL_WIN
-    DWORD n = GetModuleFileNameA(NULL, buf, 4096);
-    if (n == 0 || n >= 4096) {
-        _shtlError("failed to get module file name");
-        _shtlArenaDealloc(4096);
-        return SHS(NULL, 0);
-    }
-    _shtlArenaDealloc(4096 - n);
-    return SHS(buf, (uint32_t)n);
-#else
-    extern ssize_t readlink(const char* pathname, char* buf, size_t bufsiz);
-
-    ssize_t n = readlink("/proc/self/exe", buf, 4096 - 1);
-    if (n < 0) {
-        _shtlError("failed to readlink /proc/self/exe");
-        _shtlArenaDealloc(4096);
-        return SHS(NULL, 0);
-    }
-    buf[n] = '\0';
-    _shtlArenaDealloc(4096 - (uint32_t)n - 1);
-    return SHS(buf, (uint32_t)n);
-#endif
-}
-
 void shtlSetProgramPath(ShString path) {
     _shtlPath.program = path.str;
     _shtlPath.programL = path.len;
@@ -1895,7 +1872,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
     }
 
     if (_shtlPath.programL == 0) {
-        ShString selfPath = shtlGetProgramAbsPath();
+        ShString selfPath = _shtlGetProgramAbsPath();
 
         // empty mean error
         if (selfPath.len == 0) {
@@ -1980,7 +1957,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
     return 1;
 }
 
-int shtlExit(int code) {
+int shtlEnd(int code) {
     code = _shtExit(code);
     if (_shtFlush()) {
         _shtlError("failed to flush to stderr");
@@ -1991,15 +1968,9 @@ int shtlExit(int code) {
     return code;
 }
 
-void shtlExitNow(void) {
-    int code = _shtExit(0);
-    if (_shtFlush()) {
-        _shtlError("failed to flush to stderr");
-        exit(1);
-    }
+void shtlKill(void) {
     _shtlDestroy();
     _shtEnd();
-    exit(code);
 }
 
 uint32_t shtlInitScript(ShellKind shell, char *outBuf, uint32_t bufSize) {

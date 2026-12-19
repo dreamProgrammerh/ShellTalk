@@ -8,7 +8,7 @@ int main(int argc, char* argv[]) {
     shtStVar(SHSL("KEY"), SHSL("value"));
     shtCmd(SHSL("cd /tmp"));
 
-    return shtlExit(0);
+    return shtlEnd(0);
 }
 
 #define SHELLTALK_C 1

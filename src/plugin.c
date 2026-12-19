@@ -288,6 +288,37 @@ static void _shtlMkdir(const char* path) {
  *  File I/O                                                          *
  * ================================================================== */
 
+static ShString _shtlGetProgramAbsPath(void) {
+    /* Returns the running program's absolute path as a ShString.
+     * The string lives in the bump arena and is valid until _shtlDestroy(). */
+    char* buf = (char*)_shtlArenaAlloc(4096);
+    if (!buf) {
+        _shtlError("failed to allocate buffer for program path");
+        return SHS(NULL, 0);
+    }
+
+#if SHTL_WIN
+    DWORD n = GetModuleFileNameA(NULL, buf, 4096 - 1);
+    if (n == 0 || n >= 4096 - 1) {
+        _shtlError("failed to get module file name");
+        _shtlArenaDealloc(4096);
+        return SHS(NULL, 0);
+    }
+#else
+    extern ssize_t readlink(const char* pathname, char* buf, size_t bufsiz);
+
+    ssize_t n = readlink("/proc/self/exe", buf, 4096 - 1);
+    if (n < 0) {
+        _shtlError("failed to readlink /proc/self/exe");
+        _shtlArenaDealloc(4096);
+        return SHS(NULL, 0);
+    }
+#endif
+    buf[n] = '\0';
+    _shtlArenaDealloc(4096 - (uint32_t)n - 1);
+    return SHS(buf, (uint32_t)n);
+}
+
 /*
  * Ensure all parent directories of `path` exist, creating them as needed.
  * Returns true on success, false on failure.
@@ -961,39 +992,6 @@ static int32_t _shtlStripMarkedLines(const char* path, const uint32_t pathLen) {
  *  Public API                                                        *
  * ================================================================== */
 
-ShString shtlGetProgramAbsPath(void) {
-    /* Returns the running program's absolute path as a ShString.
-     * The string lives in the bump arena and is valid until _shtlDestroy(). */
-    char* buf = (char*)_shtlArenaAlloc(4096);
-    if (!buf) {
-        _shtlError("failed to allocate buffer for program path");
-        return SHS(NULL, 0);
-    }
-
-#if SHTL_WIN
-    DWORD n = GetModuleFileNameA(NULL, buf, 4096);
-    if (n == 0 || n >= 4096) {
-        _shtlError("failed to get module file name");
-        _shtlArenaDealloc(4096);
-        return SHS(NULL, 0);
-    }
-    _shtlArenaDealloc(4096 - n);
-    return SHS(buf, (uint32_t)n);
-#else
-    extern ssize_t readlink(const char* pathname, char* buf, size_t bufsiz);
-
-    ssize_t n = readlink("/proc/self/exe", buf, 4096 - 1);
-    if (n < 0) {
-        _shtlError("failed to readlink /proc/self/exe");
-        _shtlArenaDealloc(4096);
-        return SHS(NULL, 0);
-    }
-    buf[n] = '\0';
-    _shtlArenaDealloc(4096 - (uint32_t)n - 1);
-    return SHS(buf, (uint32_t)n);
-#endif
-}
-
 void shtlSetProgramPath(ShString path) {
     _shtlPath.program = path.str;
     _shtlPath.programL = path.len;
@@ -1064,7 +1062,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
     }
 
     if (_shtlPath.programL == 0) {
-        ShString selfPath = shtlGetProgramAbsPath();
+        ShString selfPath = _shtlGetProgramAbsPath();
 
         // empty mean error
         if (selfPath.len == 0) {
@@ -1149,7 +1147,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
     return 1;
 }
 
-int shtlExit(int code) {
+int shtlEnd(int code) {
     code = _shtExit(code);
     if (_shtFlush()) {
         _shtlError("failed to flush to stderr");
@@ -1160,15 +1158,9 @@ int shtlExit(int code) {
     return code;
 }
 
-void shtlExitNow(void) {
-    int code = _shtExit(0);
-    if (_shtFlush()) {
-        _shtlError("failed to flush to stderr");
-        exit(1);
-    }
+void shtlKill(void) {
     _shtlDestroy();
     _shtEnd();
-    exit(code);
 }
 
 uint32_t shtlInitScript(ShellKind shell, char *outBuf, uint32_t bufSize) {
