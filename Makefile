@@ -12,16 +12,16 @@ SRCS    = \
     src/plugin.c \
     src/protocol.c \
     src/shells.c \
-    src/shelltalk.c \
-    src/stringbuilder.c
+    src/stringbuilder.c \
+    src/shelltalk_glue.c
 
 HDRS    = \
     inc/shelltalk/plugin.h \
     inc/shelltalk/protocol.h \
     inc/shelltalk/shells.h \
-    inc/shelltalk/shelltalk.h \
     inc/shelltalk/shstr.h \
-    inc/shelltalk/stringbuilder.h
+    inc/shelltalk/stringbuilder.h \
+    inc/shelltalk/shelltalk_glue.h
 
 CONFIGS = \
     configs/init-bash.sh \
@@ -45,10 +45,10 @@ generate: inc/shelltalk.h src/shells.c
 ~embed: src/shells.c
 ~merge: inc/shelltalk.h
 
-src/shells.c: scripts/embed_scripts.py $(CONFIGS) configs/shells.c.template
+src/shells.c: scripts/gen-shells.c.py $(CONFIGS) configs/shells.c.template
 	$(PY) $<
 
-inc/shelltalk.h: scripts/merge_files.py $(SRCS) $(HDRS) configs/shelltalk.h.template
+inc/shelltalk.h: scripts/gen-shelltalk.h.py $(SRCS) $(HDRS) configs/shelltalk.h.template
 	$(PY) $<
 
 $(BIN): src/main.c inc/shelltalk.h
@@ -61,7 +61,7 @@ clean:
 clear: clean
 
 regenerate:
-	@touch scripts/embed_scripts.py scripts/merge_files.py
+	@touch scripts/gen-shells.c.py scripts/gen-shelltalk.h.py
 	@$(MAKE) generate
 
 help:

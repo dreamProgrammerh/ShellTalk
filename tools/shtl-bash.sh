@@ -2,7 +2,7 @@
 # Reads newline-separated "NN|payload" lines from the SHTL env var.
 # Opcodes: 00 ping, 01 uninstall, 02 reload, 10-15 env, 20-27 fs/commands, 30-34 output.
 #
-# Usage: SHTL='21|src' . configs/parsers/shtl-bash.sh
+# Usage: SHTL='21|src' . tools/shtl-bash.sh
 #  then pwd is in src/
 
 _st_wire="${SHTL:-}"

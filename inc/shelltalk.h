@@ -150,12 +150,13 @@ extern const char* ShellKind_names[];
 typedef int ShtlErr;
 enum {
   ShtlErr_Success = 0,
-  ShtlErr_AlreadyOk = -1,
-  ShtlErr_NoOp = -2,
-  ShtlErr_Failed = 1,
+  ShtlErr_AlreadyOk,
+  ShtlErr_NoOp,
+  ShtlErr_Failed,
   ShtlErr_FailedToSetup,
   ShtlErr_UnsupportedShell,
   ShtlErr_UnsupportedShellForOs,
+  ShtlErr_COUNT 
 };
 
 /* Human-readable names, indexed by ShtlErr. */
@@ -172,14 +173,14 @@ extern const char* ShtlErr_names[];
  *   name    - string to parse (e.g. "bash", "zsh", "pwsh", "posix")
  *
  * Returns:
- *   The matching ShellKind, or ShellTalk_Unknown if not recognized.
+ *   The matching ShellKind, or ShellKind_Unknown if not recognized.
  *
- * Aliases:  "posix" -> ShellTalk_Sh,  "pwsh" -> ShellTalk_Pwsh.
+ * Aliases:  "posix" -> ShellKind_Sh,  "pwsh" -> ShellKind_Pwsh.
  *
  * Example:
- *   ShellKind s = shtlShellFrom(SHSL("bash"));   // ShellTalk_Bash
- *   ShellKind s = shtlShellFrom(SHSL("pwsh"));   // ShellTalk_Pwsh
- *   ShellKind s = shtlShellFrom(SHSL("idk"));    // ShellTalk_Unknown
+ *   ShellKind s = shtlShellFrom(SHSL("bash"));   // ShellKind_Bash
+ *   ShellKind s = shtlShellFrom(SHSL("pwsh"));   // ShellKind_Pwsh
+ *   ShellKind s = shtlShellFrom(SHSL("idk"));    // ShellKind_Unknown
  */
 ShellKind shtlShellFrom(ShString name);
 
@@ -267,7 +268,7 @@ void shtlKill(void);
  * for you).
  *
  * Parameters:
- *   shell   - target shell (ShellTalk_Bash, ShellTalk_Zsh, etc.)
+ *   shell   - target shell (ShellKind_Bash, ShellKind_Zsh, etc.)
  *   outBuf  - destination buffer
  *   bufSize - size of `outBuf` in bytes
  *
@@ -278,7 +279,7 @@ void shtlKill(void);
  *
  * Example:
  *   char buf[8192];
- *   uint32_t n = shtlInitScript(ShellTalk_Bash, buf, sizeof(buf));
+ *   uint32_t n = shtlInitScript(ShellKind_Bash, buf, sizeof(buf));
  *   buf[n] = '\0';
  *   fputs(buf, stdout);
  */
@@ -308,9 +309,9 @@ uint32_t shtlInitScript(ShellKind shell, char* outBuf, uint32_t bufSize);
  *   ShtlErr_Success - good
  *
  * Example:
- *   shtlPlug(ShellTalk_Bash); // adds to ~/.bashrc
- *   shtlPlug(ShellTalk_Zsh);  // adds to ~/.zshrc
- *   shtlPlug(ShellTalk_Fish); // adds to ~/.config/fish/config.fish
+ *   shtlPlug(ShellKind_Bash); // adds to ~/.bashrc
+ *   shtlPlug(ShellKind_Zsh);  // adds to ~/.zshrc
+ *   shtlPlug(ShellKind_Fish); // adds to ~/.config/fish/config.fish
  */
 ShtlErr shtlPlug(ShellKind shell);
 
@@ -336,7 +337,7 @@ ShtlErr shtlPlug(ShellKind shell);
  *   ShtlErr_Success - good
  *
  * Example:
- *   shtlUnplug(ShellTalk_Bash);  // removes marked lines from ~/.bashrc
+ *   shtlUnplug(ShellKind_Bash);  // removes marked lines from ~/.bashrc
  */
 ShtlErr shtlUnplug(ShellKind shell);
 
@@ -883,7 +884,7 @@ const char* ShellKind_names[ShellKind_COUNT] = {
   "cmd",
 };
 
-const char* ShtlErr_names[ShellKind_COUNT] = {
+const char* ShtlErr_names[ShtlErr_COUNT] = {
   "Success",
   "AlreadyOk",
   "NoOp",

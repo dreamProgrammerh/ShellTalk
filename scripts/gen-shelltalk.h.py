@@ -15,8 +15,8 @@ FILE_INPUT = "shelltalk.h.template"
 FILE_OUTPUT = "shelltalk.h"
 
 # Paths
-PATH_MAIN_H = "inc/shelltalk/shelltalk.h"
-PATH_MAIN_C = "src/shelltalk.c"
+PATH_MAIN_H = "inc/shelltalk/shelltalk_glue.h"
+PATH_MAIN_C = "src/shelltalk_glue.c"
 
 # Hint Keywords
 HT_REMOVE = "RM"

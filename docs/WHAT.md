@@ -300,8 +300,8 @@ by hand, all changes go through the templates and the script
 files.
 
 ```bash
-python scripts/embed_scripts.py    # regenerates src/shells.c
-python scripts/merge_files.py      # regenerates inc/shelltalk.h
+python scripts/gen-shells.c.py      # regenerates src/shells.c
+python scripts/gen-shelltalk.h.py   # regenerates inc/shelltalk.h
 ```
 
 ## 6. How It Embeds in Other Projects

@@ -293,8 +293,8 @@ make help       # list targets
 Or generate and compile manually:
 
 ```bash
-python scripts/embeds_scripts.py
-python scripts/merge_files.py
+python scripts/gen-shells.c.py
+python scripts/gen-shelltalk.h.py
 gcc -Iinc -o bin/shtl src/main.c
 ```
 
