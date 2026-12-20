@@ -2397,9 +2397,9 @@ const char* g_startScriptZsh = InitConfig(
 const char* g_startScriptFish = InitConfig(
 "if not set -q _" SHTL_UNIQUE "_guard" LineEnd
 "  set -g _" SHTL_UNIQUE "_guard 1" LineEnd
-"  function _" SHTL_NAME "" LineEnd
+"  function " SHTL_NAME "" LineEnd
 "    if test \"$argv[1]\" = \"" SHTL_FLAG_END "\"" LineEnd
-"      functions -e _" SHTL_NAME "" LineEnd
+"      functions -e " SHTL_NAME "" LineEnd
 "      set -e _" SHTL_UNIQUE "_guard" LineEnd
 "      echo " SHTL_END_MSG "" LineEnd
 "      return 0" LineEnd
@@ -2431,13 +2431,13 @@ const char* g_startScriptFish = InitConfig(
 "        case 00" LineEnd
 "          continue" LineEnd
 "        case 01" LineEnd
-"          functions -e _" SHTL_NAME "" LineEnd
+"          functions -e " SHTL_NAME "" LineEnd
 "          set -e _" SHTL_UNIQUE "_guard" LineEnd
 "          echo " SHTL_END_MSG "" LineEnd
 "          return 0" LineEnd
 "        case 02" LineEnd
 "          set -e _" SHTL_UNIQUE "_guard" LineEnd
-"          eval (command _" SHTL_NAME " " SHTL_FLAG_START "fish)" LineEnd
+"          eval (command " SHTL_NAME " " SHTL_FLAG_START "fish)" LineEnd
 "          return 0" LineEnd
 "      end" LineEnd
 "      if test -z \"$_st_payload\"" LineEnd
@@ -2506,9 +2506,9 @@ const char* g_startScriptFish = InitConfig(
 const char* g_startScriptPwsh = InitConfig(
 "if (-not (Test-Path Variable:_" SHTL_UNIQUE "_guard)) {" LineEnd
 "  $_" SHTL_UNIQUE "_guard = $true" LineEnd
-"  function _" SHTL_NAME " {" LineEnd
+"  function " SHTL_NAME " {" LineEnd
 "    if ($args.Count -gt 0 -and $args[0] -eq \"" SHTL_FLAG_END "\") {" LineEnd
-"      Remove-Item Function:\\_" SHTL_NAME " -ErrorAction SilentlyContinue" LineEnd
+"      Remove-Item Function:" SHTL_NAME " -ErrorAction SilentlyContinue" LineEnd
 "      Remove-Item Variable:\\_" SHTL_UNIQUE "_guard -ErrorAction SilentlyContinue" LineEnd
 "      Write-Host " SHTL_END_MSG "" LineEnd
 "      $global:LASTEXITCODE = 0" LineEnd
@@ -2567,7 +2567,7 @@ const char* g_startScriptPwsh = InitConfig(
 "      switch ($op) {" LineEnd
 "        '00' { continue }" LineEnd
 "        '01' {" LineEnd
-"          Remove-Item Function:\\_" SHTL_NAME " -ErrorAction SilentlyContinue" LineEnd
+"          Remove-Item Function:" SHTL_NAME " -ErrorAction SilentlyContinue" LineEnd
 "          Remove-Item Variable:\\_" SHTL_UNIQUE "_guard -ErrorAction SilentlyContinue" LineEnd
 "          Write-Host " SHTL_END_MSG "" LineEnd
 "          $global:LASTEXITCODE = 0" LineEnd
@@ -2575,7 +2575,7 @@ const char* g_startScriptPwsh = InitConfig(
 "        }" LineEnd
 "        '02' {" LineEnd
 "          Remove-Item Variable:\\_" SHTL_UNIQUE "_guard -ErrorAction SilentlyContinue" LineEnd
-"          & _" SHTL_NAME " " SHTL_FLAG_START "pwsh" LineEnd
+"          & " SHTL_NAME " " SHTL_FLAG_START "pwsh" LineEnd
 "          $global:LASTEXITCODE = 0" LineEnd
 "          return" LineEnd
 "        }" LineEnd
@@ -2669,7 +2669,7 @@ const char* g_startScriptCmd = InitConfig(
 "set \"_st_tmp=%TEMP%\\_st_%RANDOM%_%TIME:~-5,2%%TIME:~-2%.txt\"" CmdInlineEnd
 "setlocal enabledelayedexpansion" CmdInlineEnd
 "if /i \"%~1\"==\"" SHTL_FLAG_END "\" (" CmdInlineEnd
-"  doskey _" SHTL_NAME "=" CmdInlineEnd
+"  doskey " SHTL_NAME "=" CmdInlineEnd
 "  echo " SHTL_END_MSG "" CmdInlineEnd
 "  exit /b 0" CmdInlineEnd
 ")" CmdInlineEnd
@@ -2698,7 +2698,7 @@ const char* g_startScriptCmd = InitConfig(
 "      if \"!_st_op!\"==\"00\" (" CmdInlineEnd
 "        rem ping: no-op" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"01\" (" CmdInlineEnd
-"        doskey _" SHTL_NAME "=" CmdInlineEnd
+"        doskey " SHTL_NAME "=" CmdInlineEnd
 "        echo " SHTL_END_MSG "" CmdInlineEnd
 "        exit /b 0" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"02\" (" CmdInlineEnd
