@@ -1,29 +1,3 @@
-/*%RM%*//*
- * ==================================================================
- *  shelltalk.h - Shelltalk Public API
- * ==================================================================
- *
- * This header ...
- *
- * USAGE PATTERN
- * ------------------------------------------------------------------
- *
- *   int main(int argc, char** argv) {
- *       int ret;
- *       if (shtlArgs(argc, argv, &ret))
- *           return ret;
- *
- *       // ~~~ Your program logic ~~~ //
- *
- *       shtStVar(SHSL("KEY"), SHSL("value"));
- *       shtCmd(SHSL("cd /tmp"));
- *
- *       return shtlExit(0);
- *   }
- *
- * ------------------------------------------------------------------
- *//*%RM%*/
-/*%RM%*/
 /*%RM%*/#ifndef SHELLTALK_H
 /*%RM%*/#define SHELLTALK_H 1
 /*%RM%*/#include "./protocol.h"

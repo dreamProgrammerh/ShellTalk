@@ -73,7 +73,7 @@ const char* ShellKind_names[ShellKind_COUNT] = {
   "cmd",
 };
 
-const char* ShtlErr_names[ShellKind_COUNT] = {
+const char* ShtlErr_names[ShtlErr_COUNT] = {
   "Success",
   "AlreadyOk",
   "NoOp",

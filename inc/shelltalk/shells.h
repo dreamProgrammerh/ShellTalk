@@ -1,9 +1,5 @@
 /*%RM%*/#ifndef SHELLTALK_SHELLS_H
 /*%RM%*/#define SHELLTALK_SHELLS_H 1
-/*%RM%*/#include "config.h"
-/*%RM%*/#if !SHELLTALK_CONFIG_H
-/*%RM%*/#  error "shells.h: missing config.h include"
-/*%RM%*/#endif
 /*%RM%*/
 /* ============================================================ *
  * Macros                                                       *
@@ -18,8 +14,8 @@
 #define SHTL_COMMENT_CMD_INLINE "&::"
 
 /*
- * User-overridable config macros (define before including shells.h,
- * or in config.h). Defaults apply if left undefined.
+ * User-overridable config macros (define before including shells.h).
+ *  Defaults apply if left undefined.
  *
  *   SHTL_NAME              - program name, becomes the shell wrapper function name
  *   SHTL_UNIQUE            - unique tag, feeds into SHTL_MARKER for RC-file line tagging

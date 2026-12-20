@@ -384,8 +384,8 @@ int strbApI32(self, int32_t val);
 #define SHTL_COMMENT_CMD_INLINE "&::"
 
 /*
- * User-overridable config macros (define before including shells.h,
- * or in config.h). Defaults apply if left undefined.
+ * User-overridable config macros (define before including shells.h).
+ *  Defaults apply if left undefined.
  *
  *   SHTL_NAME              - program name, becomes the shell wrapper function name
  *   SHTL_UNIQUE            - unique tag, feeds into SHTL_MARKER for RC-file line tagging
