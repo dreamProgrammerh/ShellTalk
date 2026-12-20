@@ -23,3 +23,17 @@ this line is logged to stderr as regular output.
 **Rating**:
   agree, niche and isn't harmful, clear semantics, low risk. Hold until there's a
   real use case.
+
+## End flag instead of removing wrapper
+
+On `e:shtl:` (end flag), instead of unsetting/removing the wrapper function
+(`unset -f`, `doskey =`, `Remove-Item Function:`), set an end flag variable
+(e.g. `_<%unique%>_end=1`). On subsequent invocations, the wrapper checks this
+flag first; if set, it runs the program normally without capturing stderr
+(pass-through), forwards everything to the terminal, and returns the program's
+exit code. The wrapper stays defined but becomes transparent for the rest of
+the session.
+
+**Rating**:
+  graceful session-level teardown; keeps the wrapper definable for re-plug.
+  Low risk, isolated to config files. Implement after protocol items above.
