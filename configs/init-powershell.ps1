@@ -2,10 +2,10 @@
 # Control channel: stderr.  Dispatch: exit code <%code%> (69).
 if (-not (Test-Path Variable:_<%unique%>_guard)) {
   $_<%unique%>_guard = $true
-  function _<%name%> {
+  function <%name%> {
     # Session-level clear: remove this wrapper from the current shell session.
     if ($args.Count -gt 0 -and $args[0] -eq "<%end-flag%>") {
-      Remove-Item Function:\_<%name%> -ErrorAction SilentlyContinue
+      Remove-Item Function:<%name%> -ErrorAction SilentlyContinue
       Remove-Item Variable:\_<%unique%>_guard -ErrorAction SilentlyContinue
       Write-Host <%end-msg%>
       $global:LASTEXITCODE = 0
@@ -75,7 +75,7 @@ if (-not (Test-Path Variable:_<%unique%>_guard)) {
         '00' { continue } # ping: no-op
 
         '01' { # self-uninstall
-          Remove-Item Function:\_<%name%> -ErrorAction SilentlyContinue
+          Remove-Item Function:<%name%> -ErrorAction SilentlyContinue
           Remove-Item Variable:\_<%unique%>_guard -ErrorAction SilentlyContinue
           Write-Host <%end-msg%>
           $global:LASTEXITCODE = 0
@@ -84,7 +84,7 @@ if (-not (Test-Path Variable:_<%unique%>_guard)) {
 
         '02' { # self-update: reload init script
           Remove-Item Variable:\_<%unique%>_guard -ErrorAction SilentlyContinue
-          & _<%name%> <%start-flag%>pwsh
+          & <%name%> <%start-flag%>pwsh
           $global:LASTEXITCODE = 0
           return
         }

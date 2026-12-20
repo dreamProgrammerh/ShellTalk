@@ -2,7 +2,7 @@
 set "_st_tmp=%TEMP%\_st_%RANDOM%_%TIME:~-5,2%%TIME:~-2%.txt"
 setlocal enabledelayedexpansion
 if /i "%~1"=="<%end-flag%>" (
-  doskey _<%name%>=
+  doskey <%name%>=
   echo <%end-msg%>
   exit /b 0
 )
@@ -33,7 +33,7 @@ for %%L in (!_st_stderr!) do (
       if "!_st_op!"=="00" (
         rem ping: no-op
       ) else if "!_st_op!"=="01" (
-        doskey _<%name%>=
+        doskey <%name%>=
         echo <%end-msg%>
         exit /b 0
       ) else if "!_st_op!"=="02" (

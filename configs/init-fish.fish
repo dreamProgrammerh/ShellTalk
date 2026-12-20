@@ -2,10 +2,10 @@
 # Control channel: stderr.  Dispatch: exit code <%code%> (69).
 if not set -q _<%unique%>_guard
   set -g _<%unique%>_guard 1
-  function _<%name%>
+  function <%name%>
     # Session-level clear: remove this wrapper from the current shell session.
     if test "$argv[1]" = "<%end-flag%>"
-      functions -e _<%name%>
+      functions -e <%name%>
       set -e _<%unique%>_guard
       echo <%end-msg%>
       return 0
@@ -47,14 +47,14 @@ if not set -q _<%unique%>_guard
         case 00 # ping: no-op
           continue
         case 01 # self-uninstall
-          functions -e _<%name%>
+          functions -e <%name%>
           set -e _<%unique%>_guard
           echo <%end-msg%>
           return 0
 
         case 02 # self-update: reload init script
           set -e _<%unique%>_guard
-          eval (command _<%name%> <%start-flag%>fish)
+          eval (command <%name%> <%start-flag%>fish)
           return 0
       end
 
