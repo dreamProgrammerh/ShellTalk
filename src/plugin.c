@@ -128,13 +128,6 @@ static void _shtlVerbose(const char* fmt, ...) {
     va_end(args);
 }
 
-static void _shtlLog(const char* fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    _shtlVLog(stdout, fmt, args);
-    va_end(args);
-}
-
 /* ================================================================== *
  *  Internal State                                                    *
  * ================================================================== */
@@ -1099,7 +1092,7 @@ int shtlArgs(uint32_t argCount, char** argValue, int* ret) {
         #endif
 
         buf[n] = '\0';
-        _shtlLog(buf);
+        fputs(buf, stdout);
         free(buf);
     } else if (strcmp(flag, SHTL_FLAG_PLUG) == 0) {
         ShtlErr e;

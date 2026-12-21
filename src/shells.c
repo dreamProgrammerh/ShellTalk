@@ -364,11 +364,11 @@ const char* g_startScriptFish = InitConfig(
 "      if test (string length \"$_st_line\") -lt 3" LineEnd
 "        continue" LineEnd
 "      end" LineEnd
-"      if test \"$_st_line[3]\" != \"|\"" LineEnd
+"      if test (string sub -s 3 -l 1 \"$_st_line\") != \"|\"" LineEnd
 "        continue" LineEnd
 "      end" LineEnd
-"      set -l _st_op \"$_st_line[1,2]\"" LineEnd
-"      set -l _st_payload \"$_st_line[4..-1]\"" LineEnd
+"      set -l _st_op (string sub -s 1 -l 2 \"$_st_line\")" LineEnd
+"      set -l _st_payload (string sub -s 4 \"$_st_line\")" LineEnd
 "      switch \"$_st_op\"" LineEnd
 "        case 00" LineEnd
 "          continue" LineEnd
@@ -405,7 +405,9 @@ const char* g_startScriptFish = InitConfig(
 "            eval \"printf '%s\\n' \\$$_st_var > \\\"$_st_file\\\"\"" LineEnd
 "          end" LineEnd
 "        case 15" LineEnd
-"          . \"$_st_payload\"" LineEnd
+"          if test -f \"$_st_payload\"" LineEnd
+"            . \"$_st_payload\"" LineEnd
+"          end" LineEnd
 "        case 20" LineEnd
 "          eval \"$_st_payload\"" LineEnd
 "        case 21" LineEnd
@@ -552,7 +554,7 @@ const char* g_startScriptPwsh = InitConfig(
 "          }" LineEnd
 "        }" LineEnd
 "        '15' {" LineEnd
-"          . $payload" LineEnd
+"          Invoke-Expression (Get-Content -Raw $payload)" LineEnd
 "        }" LineEnd
 "        '20' {" LineEnd
 "          Invoke-Expression $payload" LineEnd
@@ -564,13 +566,13 @@ const char* g_startScriptPwsh = InitConfig(
 "          New-Item -ItemType Directory -Path $payload -Force" LineEnd
 "        }" LineEnd
 "        '23' {" LineEnd
-"          Remove-Item -ItemType Directory -Path $payload -Force" LineEnd
+"          Remove-Item -Path $payload -Recurse -Force" LineEnd
 "        }" LineEnd
 "        '24' {" LineEnd
 "          New-Item -ItemType File -Path $payload -Force" LineEnd
 "        }" LineEnd
 "        '25' {" LineEnd
-"          Remove-Item -ItemType File -Path $payload -Force" LineEnd
+"          Remove-Item -Path $payload -Force" LineEnd
 "        }" LineEnd
 "        '26' {" LineEnd
 "          $parts = $payload -split ' ', 2" LineEnd
@@ -585,7 +587,8 @@ const char* g_startScriptPwsh = InitConfig(
 "        }" LineEnd
 "        '31' {" LineEnd
 "          $kv = $payload -split ':', 3" LineEnd
-"          [Console]::Error.WriteLine(\"{0}: {1} (code {2})\" -f $kv[0], $kv[1], $kv[2])" LineEnd
+"          $msg = \"{0}: {1} (code {2})\" -f $kv[0], $kv[1], $kv[2]" LineEnd
+"          [Console]::Error.WriteLine($msg)" LineEnd
 "        }" LineEnd
 "        '32' {" LineEnd
 "          [Console]::Error.WriteLine(\"warning: $payload\")" LineEnd
@@ -609,6 +612,10 @@ const char* g_startScriptPwsh = InitConfig(
 const char* g_startScriptCmd = InitConfig(
 "@echo off" CmdInlineEnd
 "set \"_st_tmp=%TEMP%\\_st_%RANDOM%_%TIME:~-5,2%%TIME:~-2%.txt\"" CmdInlineEnd
+"set \"_st_setfile=%TEMP%\\_shtl_set_%RANDOM%.bat\"" CmdInlineEnd
+"set \"_st_cdfile=%TEMP%\\_shtl_cd_%RANDOM%.bat\"" CmdInlineEnd
+"echo @echo off > \"%_st_setfile%\"" CmdInlineEnd
+"echo @echo off > \"%_st_cdfile%\"" CmdInlineEnd
 "setlocal enabledelayedexpansion" CmdInlineEnd
 "if /i \"%~1\"==\"" SHTL_FLAG_END "\" (" CmdInlineEnd
 "  doskey " SHTL_NAME "=" CmdInlineEnd
@@ -622,17 +629,8 @@ const char* g_startScriptCmd = InitConfig(
 "  del /q \"%_st_tmp%\" 2>nul" CmdInlineEnd
 "  exit /b %_st_code%" CmdInlineEnd
 ")" CmdInlineEnd
-"set \"_st_stderr=\"" CmdInlineEnd
 "for /f \"usebackq delims=\" %%i in (\"%_st_tmp%\") do (" CmdInlineEnd
-"  set \"_st_stderr=!_st_stderr!%%i" CmdInlineEnd
-"\"" CmdInlineEnd
-")" CmdInlineEnd
-"del /q \"%_st_tmp%\" 2>nul" CmdInlineEnd
-"if \"!_st_stderr!\"==\"\" (" CmdInlineEnd
-"  exit /b 0" CmdInlineEnd
-")" CmdInlineEnd
-"for %%L in (!_st_stderr!) do (" CmdInlineEnd
-"  set \"_st_line=%%L\"" CmdInlineEnd
+"  set \"_st_line=%%i\"" CmdInlineEnd
 "  if not \"!_st_line!\"==\"\" (" CmdInlineEnd
 "    if \"!_st_line:~2,1!\"==\"|\" (" CmdInlineEnd
 "      set \"_st_op=!_st_line:~0,2!\"" CmdInlineEnd
@@ -650,15 +648,14 @@ const char* g_startScriptCmd = InitConfig(
 "        rem skip: 1x/2x/3x require payload" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"10\" (" CmdInlineEnd
 "        for /f \"tokens=1,* delims==\" %%a in (\"!_st_payload!\") do (" CmdInlineEnd
-"          endlocal & set \"%%a=%%b\" & setlocal enabledelayedexpansion" CmdInlineEnd
+"          echo set \"%%a=%%b\" >> \"%_st_setfile%\"" CmdInlineEnd
 "        )" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"11\" (" CmdInlineEnd
-"        endlocal & set \"_st_payload=!_st_payload!\" & setlocal enabledelayedexpansion" CmdInlineEnd
-"        for %%v in (!_st_payload!) do set \"%%v=\"" CmdInlineEnd
+"        echo set \"!_st_payload!=\" >> \"%_st_setfile%\"" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"12\" (" CmdInlineEnd
-"        endlocal & set \"PATH=!PATH!!_st_payload!\" & setlocal enabledelayedexpansion" CmdInlineEnd
+"        echo set \"PATH=!PATH!!_st_payload!\" >> \"%_st_setfile%\"" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"13\" (" CmdInlineEnd
-"        endlocal & set \"PATH=!_st_payload!!PATH!\" & setlocal enabledelayedexpansion" CmdInlineEnd
+"        echo set \"PATH=!_st_payload!!PATH!\" >> \"%_st_setfile%\"" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"14\" (" CmdInlineEnd
 "        for /f \"tokens=1,* delims=:\" %%a in (\"!_st_payload!\") do (" CmdInlineEnd
 "          if not \"%%a\"==\"\" if not \"%%b\"==\"\" (" CmdInlineEnd
@@ -667,16 +664,20 @@ const char* g_startScriptCmd = InitConfig(
 "        )" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"15\" (" CmdInlineEnd
 "        if exist \"!_st_payload!\" (" CmdInlineEnd
-"          call \"!_st_payload!\"" CmdInlineEnd
+"          for /f \"usebackq tokens=1,* delims==\" %%a in (\"!_st_payload!\") do (" CmdInlineEnd
+"            if not \"%%a\"==\"\" (" CmdInlineEnd
+"              set \"%%a=%%b\"" CmdInlineEnd
+"            )" CmdInlineEnd
+"          )" CmdInlineEnd
 "        )" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"20\" (" CmdInlineEnd
-"        !_st_payload!" CmdInlineEnd
+"        echo !_st_payload! >> \"%_st_cdfile%\"" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"21\" (" CmdInlineEnd
-"        cd /d \"!_st_payload!\"" CmdInlineEnd
+"        echo cd /d \"!_st_payload!\" >> \"%_st_cdfile%\"" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"22\" (" CmdInlineEnd
 "        mkdir \"!_st_payload!\"" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"23\" (" CmdInlineEnd
-"        rd \"!_st_payload!\"" CmdInlineEnd
+"        rd /q \"!_st_payload!\"" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"24\" (" CmdInlineEnd
 "        type nul > \"!_st_payload!\"" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"25\" (" CmdInlineEnd
@@ -687,7 +688,7 @@ const char* g_startScriptCmd = InitConfig(
 "        )" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"27\" (" CmdInlineEnd
 "        for /f \"tokens=1,* delims= \" %%a in (\"!_st_payload!\") do (" CmdInlineEnd
-"          ren \"%%a\" \"%%b\"" CmdInlineEnd
+"          move \"%%a\" \"%%b\"" CmdInlineEnd
 "        )" CmdInlineEnd
 "      ) else if \"!_st_op!\"==\"30\" (" CmdInlineEnd
 "        echo !_st_payload! >&2" CmdInlineEnd
@@ -705,7 +706,13 @@ const char* g_startScriptCmd = InitConfig(
 "    )" CmdInlineEnd
 "  )" CmdInlineEnd
 ")" CmdInlineEnd
-"exit /b 0" CmdInlineEnd
+"del /q \"%_st_tmp%\" 2>nul" CmdInlineEnd
+"	endlocal" CmdInlineEnd
+"	call \"%_st_setfile%\"" CmdInlineEnd
+"	call \"%_st_cdfile%\"" CmdInlineEnd
+"	del \"%_st_setfile%\" 2>nul" CmdInlineEnd
+"	del \"%_st_cdfile%\" 2>nul" CmdInlineEnd
+"	exit /b 0" CmdInlineEnd
 );
 
 /* ============================================================ *
