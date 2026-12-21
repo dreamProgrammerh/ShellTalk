@@ -128,7 +128,7 @@ if (-not (Test-Path Variable:_<%unique%>_guard)) {
         }
 
         '15' { # reload env from file: "15|/path/to/file"
-          . $payload
+          Invoke-Expression (Get-Content -Raw $payload)
         }
 
         '20' { # raw command: "20|command"
@@ -144,7 +144,7 @@ if (-not (Test-Path Variable:_<%unique%>_guard)) {
         }
 
         '23' { # rmdir: "23|path"
-          Remove-Item -ItemType Directory -Path $payload -Force
+          Remove-Item -Path $payload -Recurse -Force
         }
 
         '24' { # create file: "24|path"
@@ -152,7 +152,7 @@ if (-not (Test-Path Variable:_<%unique%>_guard)) {
         }
 
         '25' { # remove file: "25|path"
-          Remove-Item -ItemType File -Path $payload -Force
+          Remove-Item -Path $payload -Force
         }
 
         '26' { # copy: "26|src dest"
@@ -171,7 +171,8 @@ if (-not (Test-Path Variable:_<%unique%>_guard)) {
 
         '31' { # formatted error: "31|title:message:code"
           $kv = $payload -split ':', 3
-          [Console]::Error.WriteLine("{0}: {1} (code {2})" -f $kv[0], $kv[1], $kv[2])
+          $msg = "{0}: {1} (code {2})" -f $kv[0], $kv[1], $kv[2]
+          [Console]::Error.WriteLine($msg)
         }
 
         '32' { # warning: "32|message"

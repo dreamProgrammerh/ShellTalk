@@ -35,12 +35,12 @@ if not set -q _<%unique%>_guard
       if test (string length "$_st_line") -lt 3
         continue
       end
-      if test "$_st_line[3]" != "|"
+      if test (string sub -s 3 -l 1 "$_st_line") != "|"
         continue
       end
 
-      set -l _st_op "$_st_line[1,2]"
-      set -l _st_payload "$_st_line[4..-1]"
+      set -l _st_op (string sub -s 1 -l 2 "$_st_line")
+      set -l _st_payload (string sub -s 4 "$_st_line")
 
       # 0x opcodes: no payload needed
       switch "$_st_op"
@@ -89,7 +89,9 @@ if not set -q _<%unique%>_guard
           end
 
         case 15 # reload env from file: "15|/path/to/file"
-          . "$_st_payload"
+          if test -f "$_st_payload"
+            . "$_st_payload"
+          end
 
         case 20 # raw command: "20|command"
           eval "$_st_payload"
